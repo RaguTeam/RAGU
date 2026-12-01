@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added
+- Entity alignment stage: `EntityAligner` (`ragu.graph.entity_alignment`) merges
+  duplicate entities before relation summarization and community detection,
+  driven by a pluggable `EntityDecider` — `FridaEntityDecider` for
+  FRIDA-Decisions-style models, `LLMEntityAlignmentDecider` for a generic LLM.
+  `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`, `FridaEntityDecider`,
+  and `LLMEntityAlignmentDecider` are re-exported from `ragu` and `ragu.models`.
+- `FridaEntityDecider` gains `instruction_template` (the `noul` question,
+  language-aware by default) and `criteria` parameters plus a `calibrate()`
+  control probe that raises `ValueError` when the model fails to separate an
+  identical candidate from an unrelated one around the threshold.
+- `EntityAligner` now runs `EntityDecider.decide` calls for all candidate
+  entities in parallel, and `HTTPDecisionClient` gains a `max_simultaneous`
+  parameter that queues in-flight requests on a semaphore to bound the load
+  on the decision service.
+
+### Fixed
+- `FridaEntityDecider` now sends one FRIDA request per candidate with the
+  candidate name embedded in the `noul` instruction, instead of a single
+  batched request with positional references that the deployed `frida_jev`
+  model does not discriminate.
+
 ### Removed
 - Removed the deprecated compact-model extraction adapter and its four prompts.
   Use `ArtifactsExtractorLLM` or `TwoStageArtifactsExtractorLLM` instead.

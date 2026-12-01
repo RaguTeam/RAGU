@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 import numpy as np
 from graspologic_native import hierarchical_leiden
+from tqdm.asyncio import tqdm_asyncio
 
 from ragu.graph.graph_builder_pipeline import GraphBuilderModule
 from ragu.graph.types import Entity, Relation
@@ -126,20 +127,22 @@ class EntityAligner(GraphBuilderModule):
         }
         report.candidate_pairs = len(candidate_pairs)
 
+        decision_targets = [
+            (entity, candidates_by_index[index])
+            for index, entity in enumerate(entities)
+            if candidates_by_index[index]
+        ]
+        report.decision_calls = len(decision_targets)
+        pair_batches = await tqdm_asyncio.gather(
+            *[
+                self._accepted_pairs(entity, candidates)
+                for entity, candidates in decision_targets
+            ],
+            desc="Entity alignment decisions",
+        )
         accepted_pairs = set()
-        for index, entity in enumerate(entities):
-            candidates = candidates_by_index[index]
-            if not candidates:
-                continue
-            report.decision_calls += 1
-            decisions = await self.decider.decide(entity, candidates)
-            allowed_ids = {candidate.id for candidate in candidates}
-            for decision in decisions:
-                if not decision.same_entity or decision.candidate_id not in allowed_ids:
-                    continue
-                if decision.candidate_id == entity.id:
-                    continue
-                accepted_pairs.add(self._pair(entity.id, decision.candidate_id))
+        for pair_batch in pair_batches:
+            accepted_pairs.update(pair_batch)
 
         report.accepted_pairs = len(accepted_pairs)
         if not accepted_pairs:
@@ -179,6 +182,21 @@ class EntityAligner(GraphBuilderModule):
         report.entities_after = len(merged_entities)
         report.merged_components = sum(len(component) > 1 for component in components.values())
         return merged_entities, merged_relations
+
+    async def _accepted_pairs(
+        self,
+        entity: Entity,
+        candidates: list[Entity],
+    ) -> set[tuple[str, str]]:
+        decisions = await self.decider.decide(entity, candidates)
+        allowed_ids = {candidate.id for candidate in candidates}
+        return {
+            self._pair(entity.id, decision.candidate_id)
+            for decision in decisions
+            if decision.same_entity
+            and decision.candidate_id in allowed_ids
+            and decision.candidate_id != entity.id
+        }
 
     def _ngram_candidates(self, entities: list[Entity]) -> dict[int, dict[str, float]]:
         normalized_names = [self._normalize(entity.entity_name) for entity in entities]

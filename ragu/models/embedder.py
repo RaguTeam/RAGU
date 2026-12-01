@@ -67,6 +67,79 @@ class Embedder(ABC):
         ], desc=desc)
 
 
+class RemoteTokenTruncator:
+    """
+    Truncates text to a maximum number of tokens using a remote vLLM tokenizer API.
+
+    Uses the OpenAI-compatible ``/v1/tokenize`` and ``/v1/detokenize``
+    endpoints served by vLLM (reached through the client's ``base_url``)
+    instead of a local tiktoken or HuggingFace tokenizer, so no tokenizer
+    download is required on the client side.
+
+    Usage::
+
+        truncator = RemoteTokenTruncator(client, model_name='bge-m3', max_tokens=8192)
+        text = await truncator(text)
+    """
+
+    def __init__(self, client: CachedAsyncOpenAI, model_name: str, max_tokens: int):
+        self._client = client.client
+        self.model_name = model_name
+        self.max_tokens = max_tokens
+
+    async def _tokenize(self, text: str, add_special_tokens: bool) -> list[int]:
+        data = await self._client.post(
+            '/tokenize',
+            cast_to=dict,
+            body={
+                'model': self.model_name,
+                'prompt': text,
+                'add_special_tokens': add_special_tokens,
+            },
+        )
+        return [int(token) for token in data['tokens']]
+
+    async def _detokenize(self, tokens: list[int]) -> str:
+        data = await self._client.post(
+            '/detokenize',
+            cast_to=dict,
+            body={
+                'model': self.model_name,
+                'tokens': list(tokens),
+            },
+        )
+        return str(data['prompt'])
+
+    async def __call__(self, text: str) -> str:
+        """
+        Truncates text to ``max_tokens`` using the remote tokenizer.
+
+        Texts already within the limit are returned unchanged (one
+        ``/v1/tokenize`` call); longer texts are truncated to
+        ``max_tokens`` tokens including special tokens and the truncated
+        slice is re-encoded with ``/v1/detokenize``.
+
+        :param text: Input text.
+        :returns: Text with at most ``max_tokens`` tokens.
+        """
+        if not text:
+            return ''
+        with_special = await self._tokenize(text, add_special_tokens=True)
+        if len(with_special) <= self.max_tokens:
+            return text
+        plain = await self._tokenize(text, add_special_tokens=False)
+        num_special_tokens = len(with_special) - len(plain)
+        text_budget = self.max_tokens - num_special_tokens
+        if text_budget <= 0:
+            return ''
+        truncated = await self._detokenize(plain[:text_budget])
+        logger.debug(
+            f"Remote tokenizer '{self.model_name}' truncated text "
+            f"from {len(plain)} to {text_budget} tokens"
+        )
+        return truncated
+
+
 class EmbedderOpenAI(Embedder):
     """
     Adapts :class:`CachedAsyncOpenAI` to the :class:`Embedder` interface.
@@ -93,11 +166,14 @@ class EmbedderOpenAI(Embedder):
         connection-pool exhaustion.  Defaults to 5.
     :param embedder_token_limit: Maximum number of tokens per input text.
         Overrides ``Settings.embedder_token_limit`` when provided.
-    :param tokenizer_backend: Tokenizer backend (``"tiktoken"`` or
-        ``"local"``).  Overrides ``Settings.tokenizer_embedder_backend`` when
-        provided.
+    :param tokenizer_backend: Tokenizer backend (``"tiktoken"``,
+        ``"local"`` or ``"vllm"``).  ``"vllm"`` tokenizes through the
+        vLLM server's ``/v1/tokenize`` and ``/v1/detokenize`` endpoints
+        instead of a local tokenizer.  Overrides
+        ``Settings.tokenizer_embedder_backend`` when provided.
     :param tokenizer_name: Tokenizer model identifier (e.g.
-        ``"text-embedding-3-large"``).  Overrides
+        ``"text-embedding-3-large"``).  For the ``"vllm"`` backend the
+        served model name is used when omitted.  Overrides
         ``Settings.tokenizer_embedder_name`` when provided.
     :param kwargs: Default kwargs merged into each ``embed_text`` call.
     
@@ -110,6 +186,15 @@ class EmbedderOpenAI(Embedder):
         max_concurrent_batches=5,
     )
     await embedder.initialize()  # auto-detects dim if not provided
+
+    # Embedding model served by vLLM (OpenAI-compatible API)
+    vllm_embedder = EmbedderOpenAI(
+        client=CachedAsyncOpenAI(base_url='http://127.0.0.1:8000/v1'),
+        model_name='BAAI/bge-m3',
+        dim=1024,
+        embedder_token_limit=8192,
+        tokenizer_backend='vllm',
+    )
     ```
     """
     
@@ -121,7 +206,7 @@ class EmbedderOpenAI(Embedder):
         batch_size: int = DEFAULT_EMBED_BATCH_SIZE,
         max_concurrent_batches: int = DEFAULT_MAX_CONCURRENT_EMBED_BATCHES,
         embedder_token_limit: int | None = None,
-        tokenizer_backend: Literal["tiktoken", "local"] | None = None,
+        tokenizer_backend: Literal["tiktoken", "local", "vllm"] | None = None,
         tokenizer_name: str | None = None,
         **kwargs: Any,
     ):
@@ -132,11 +217,20 @@ class EmbedderOpenAI(Embedder):
         self.batch_size = batch_size
         self.max_concurrent_batches = max_concurrent_batches
         self._semaphore = asyncio.Semaphore(max_concurrent_batches)
-        self._truncator = TokenTruncation(
-            model_id=tokenizer_name or Settings.tokenizer_embedder_name,
-            tokenizer_type=tokenizer_backend or Settings.tokenizer_embedder_backend,
-            max_tokens=embedder_token_limit if embedder_token_limit is not None else Settings.embedder_token_limit,
-        )
+        max_tokens = embedder_token_limit if embedder_token_limit is not None else Settings.embedder_token_limit
+        backend = tokenizer_backend or Settings.tokenizer_embedder_backend
+        if backend == 'vllm':
+            self._truncator: TokenTruncation | RemoteTokenTruncator = RemoteTokenTruncator(
+                client=client,
+                model_name=tokenizer_name or model_name,
+                max_tokens=max_tokens,
+            )
+        else:
+            self._truncator = TokenTruncation(
+                model_id=tokenizer_name or Settings.tokenizer_embedder_name,
+                tokenizer_type=backend,
+                max_tokens=max_tokens,
+            )
 
     async def initialize(self) -> None:
         """
@@ -155,6 +249,12 @@ class EmbedderOpenAI(Embedder):
             f"for model '{self.model_name}'"
         )
     
+    async def _truncated(self, text: str) -> str:
+        truncator = self._truncator
+        if isinstance(truncator, RemoteTokenTruncator):
+            return await truncator(text)
+        return truncator(text)
+
     @override
     async def embed_text(
         self,
@@ -169,7 +269,7 @@ class EmbedderOpenAI(Embedder):
             Per-call values override constructor defaults on conflicts.
         :returns: Embedding vector.
         """
-        text = self._truncator(text)
+        text = await self._truncated(text)
         return await self.client.embed_text(
             model_name=self.model_name,
             text=text,
@@ -204,7 +304,7 @@ class EmbedderOpenAI(Embedder):
         logger.debug(f'Calling batch_embed_text with size {len(texts)}')
         merged_kwargs = self.kwargs | kwargs
 
-        truncated = [self._truncator(t) for t in texts]
+        truncated = [await self._truncated(t) for t in texts]
 
         sub_batches: list[list[str]] = [
             truncated[i:i + self.batch_size]

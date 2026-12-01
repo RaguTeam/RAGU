@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -53,6 +54,27 @@ class RecordingDecider(EntityDecider):
 
     async def decide(self, entity, candidates):
         self.calls.append((entity, list(candidates)))
+        return [
+            EntityDecision(
+                candidate_id=candidate.id,
+                same_entity=frozenset((entity.entity_name, candidate.entity_name)) in self.accepted,
+            )
+            for candidate in candidates
+        ]
+
+
+class ConcurrencyTrackingDecider(EntityDecider):
+    def __init__(self, accepted=None, delay=0.05):
+        self.accepted = {frozenset(pair) for pair in accepted or []}
+        self.delay = delay
+        self.in_flight = 0
+        self.peak = 0
+
+    async def decide(self, entity, candidates):
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        await asyncio.sleep(self.delay)
+        self.in_flight -= 1
         return [
             EntityDecision(
                 candidate_id=candidate.id,
@@ -190,6 +212,19 @@ async def test_transitive_acceptance_merges_component():
     assert merged[0].entity_name == "a"
     assert aligner.last_report.accepted_pairs == 2
     assert aligner.last_report.merged_components == 1
+
+
+async def test_aligner_runs_decider_calls_concurrently():
+    entities = [make_entity("a"), make_entity("b"), make_entity("c"), make_entity("d")]
+    decider = ConcurrencyTrackingDecider(accepted=[("a", "b")])
+    aligner = EntityAligner(DummyEmbedder(default_vector=[1.0, 0.0]), decider)
+
+    merged, _ = await aligner.run(entities, [])
+
+    assert decider.peak >= 2
+    assert aligner.last_report.decision_calls == 4
+    assert aligner.last_report.accepted_pairs == 1
+    assert len(merged) == 3
 
 
 async def test_alignment_is_deterministic_for_input_permutation():
@@ -385,16 +420,17 @@ async def test_llm_decider_uses_structured_output():
     assert candidate.id in str(kwargs["conversation"])
 
 
-async def test_frida_decider_uses_noul_questions_and_threshold():
+async def test_frida_decider_sends_one_request_per_candidate():
     source = make_entity("Ivan Petrov")
     candidates = [make_entity("I. Petrov"), make_entity("Ivan Petrovich")]
+
+    def respond(request):
+        instruction = request["questions"]["same_entity"]["instructions"]
+        noul = 0.8 if "I. Petrov" in instruction else 0.2
+        return {"answers": {"same_entity": {"type": "noul", "noul": noul}}}
+
     client = AsyncMock(spec=DecisionClient)
-    client.decide.return_value = {
-        "answers": {
-            "same_entity_0": {"type": "noul", "noul": 0.8},
-            "same_entity_1": {"type": "noul", "noul": 0.2},
-        }
-    }
+    client.decide.side_effect = respond
     decider = FridaEntityDecider(client, threshold=0.75)
 
     assert await decider.decide(source, []) == []
@@ -403,28 +439,97 @@ async def test_frida_decider_uses_noul_questions_and_threshold():
     decisions = await decider.decide(source, candidates)
 
     assert [decision.same_entity for decision in decisions] == [True, False]
-    request = client.decide.await_args.args[0]
-    assert request["state"]["source_entity"]["id"] == source.id
-    assert len(request["state"]["candidate_entities"]) == 2
-    assert list(request["questions"]) == ["same_entity_0", "same_entity_1"]
-    assert all(
-        question["type"] == "noul"
-        for question in request["questions"].values()
+    assert [decision.candidate_id for decision in decisions] == [
+        candidate.id for candidate in candidates
+    ]
+    requests = [call.args[0] for call in client.decide.await_args_list]
+    assert len(requests) == len(candidates)
+    for request in requests:
+        assert request["state"]["source_entity"]["id"] == source.id
+        assert request["state"]["candidate_entities"] == []
+        question = request["questions"]["same_entity"]
+        assert question["type"] == "noul"
+        assert len([
+            candidate for candidate in candidates
+            if candidate.entity_name in question["instructions"]
+        ]) == 1
+    covered = sorted(
+        next(
+            candidate.entity_name for candidate in candidates
+            if candidate.entity_name in request["questions"]["same_entity"]["instructions"]
+        )
+        for request in requests
     )
+    assert covered == sorted(candidate.entity_name for candidate in candidates)
 
 
 async def test_frida_decider_rejects_invalid_response_and_threshold():
     with pytest.raises(ValueError, match="threshold must be between"):
         FridaEntityDecider(AsyncMock(spec=DecisionClient), threshold=1.1)
 
+    with pytest.raises(ValueError, match="\\{name\\}"):
+        FridaEntityDecider(
+            AsyncMock(spec=DecisionClient), instruction_template="no placeholder"
+        )
+
     client = AsyncMock(spec=DecisionClient)
     client.decide.return_value = {
-        "answers": {"same_entity_0": {"type": "noul", "noul": 1.2}}
+        "answers": {"same_entity": {"type": "noul", "noul": 1.2}}
     }
     decider = FridaEntityDecider(client)
 
     with pytest.raises(ValueError, match="Invalid noul probability"):
         await decider.decide(make_entity("Alice"), [make_entity("A. Smith")])
+
+
+async def test_frida_decider_supports_instruction_template_and_criteria():
+    source = make_entity("Ivan Petrov")
+    candidate = make_entity("I. Petrov")
+    client = AsyncMock(spec=DecisionClient)
+    client.decide.return_value = {
+        "answers": {"same_entity": {"type": "noul", "noul": 0.9}}
+    }
+    criteria = {"True": "Same entity", "False": "Different entity"}
+    decider = FridaEntityDecider(
+        client,
+        instruction_template='Does the candidate "{name}" match the source?',
+        criteria=criteria,
+    )
+
+    decisions = await decider.decide(source, [candidate])
+
+    question = client.decide.await_args.args[0]["questions"]["same_entity"]
+    assert question["instructions"] == 'Does the candidate "I. Petrov" match the source?'
+    assert question["criteria"] == criteria
+    assert decisions[0].same_entity is True
+
+
+async def test_frida_calibrate_passes_when_model_discriminates():
+    source = make_entity("Ivan Petrov")
+
+    def respond(request):
+        instruction = request["questions"]["same_entity"]["instructions"]
+        noul = 0.9 if "Ivan Petrov" in instruction else 0.1
+        return {"answers": {"same_entity": {"type": "noul", "noul": noul}}}
+
+    client = AsyncMock(spec=DecisionClient)
+    client.decide.side_effect = respond
+    decider = FridaEntityDecider(client, threshold=0.5)
+
+    await decider.calibrate(source)
+    assert client.decide.await_count == 2
+
+
+async def test_frida_calibrate_fails_when_model_cannot_discriminate():
+    source = make_entity("Ivan Petrov")
+    client = AsyncMock(spec=DecisionClient)
+    client.decide.return_value = {
+        "answers": {"same_entity": {"type": "noul", "noul": 0.35}}
+    }
+    decider = FridaEntityDecider(client, threshold=0.5)
+
+    with pytest.raises(ValueError, match="calibration failed"):
+        await decider.calibrate(source)
 
 
 async def test_frida_decider_connects_to_entity_aligner():
@@ -451,3 +556,15 @@ async def test_frida_decider_connects_to_entity_aligner():
     assert {entity.entity_name for entity in aligned} == {"Alice Smith", "Bob"}
     assert client.decide.await_count == 2
     assert aligner.last_report.decision_calls == 2
+
+
+def test_decider_symbols_are_reexported_from_package_roots() -> None:
+    import ragu
+    import ragu.models
+
+    assert ragu.FridaEntityDecider is FridaEntityDecider
+    assert ragu.LLMEntityAlignmentDecider is LLMEntityAlignmentDecider
+    assert ragu.EntityDecider is EntityDecider
+    assert ragu.EntityDecision is EntityDecision
+    assert ragu.EntityDecisionBatch is EntityDecisionBatch
+    assert ragu.models.FridaEntityDecider is FridaEntityDecider

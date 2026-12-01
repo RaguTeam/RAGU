@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -94,3 +95,48 @@ async def test_http_client_validates_json_response():
         )
         with pytest.raises(TypeError, match="must return a JSON object"):
             await client.decide(make_request())
+
+
+@pytest.mark.parametrize(
+    ("max_simultaneous", "expected_peak"),
+    [
+        (None, 3),
+        (2, 2),
+        (5, 3),
+    ],
+)
+async def test_http_client_throttles_concurrent_requests(
+    max_simultaneous,
+    expected_peak,
+):
+    response_data = make_response()
+    state = {"in_flight": 0, "peak": 0}
+
+    async def handler(request):
+        state["in_flight"] += 1
+        state["peak"] = max(state["peak"], state["in_flight"])
+        await asyncio.sleep(0.02)
+        state["in_flight"] -= 1
+        return httpx.Response(200, json=response_data)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+    ) as http_client:
+        client = HTTPDecisionClient(
+            url="http://decisions.test",
+            client=http_client,
+            max_simultaneous=max_simultaneous,
+        )
+        results = await asyncio.gather(*(client.decide(make_request()) for _ in range(3)))
+
+    assert results == [response_data] * 3
+    assert state["peak"] == expected_peak
+
+
+@pytest.mark.parametrize("max_simultaneous", [0, -1])
+def test_http_client_rejects_invalid_max_simultaneous(max_simultaneous):
+    with pytest.raises(ValueError, match="max_simultaneous"):
+        HTTPDecisionClient(
+            url="http://decisions.test",
+            max_simultaneous=max_simultaneous,
+        )

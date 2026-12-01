@@ -1,5 +1,7 @@
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from contextlib import nullcontext
 from typing import Any, TypeAlias
 
 import httpx
@@ -30,6 +32,7 @@ class HTTPDecisionClient(DecisionClient):
         headers: Mapping[str, str] | None = None,
         timeout: float = 60.0,
         client: httpx.AsyncClient | None = None,
+        max_simultaneous: int | None = None,
     ):
         """
         Connect to an HTTP decision API.
@@ -44,11 +47,16 @@ class HTTPDecisionClient(DecisionClient):
         :param headers: Additional HTTP headers.
         :param timeout: Request timeout in seconds.
         :param client: Optional externally managed HTTP client.
+        :param max_simultaneous: Maximum number of in-flight requests;
+            the excess is queued on an internal semaphore.
+            ``None`` (default) leaves the concurrency unbounded.
         """
         if not url.strip():
             raise ValueError("url must not be empty")
         if timeout <= 0:
             raise ValueError("timeout must be positive")
+        if max_simultaneous is not None and max_simultaneous < 1:
+            raise ValueError("max_simultaneous must be a positive integer")
 
         self.url = url
         self.model_name = model_name
@@ -59,6 +67,9 @@ class HTTPDecisionClient(DecisionClient):
 
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._throttle: asyncio.Semaphore | None = (
+            asyncio.Semaphore(max_simultaneous) if max_simultaneous else None
+        )
 
     async def decide(self, request: DecisionRequest) -> DecisionResponse:
         payload = (
@@ -66,12 +77,13 @@ class HTTPDecisionClient(DecisionClient):
             if self.model_name is not None
             else request
         )
-        response = await self._client.post(
-            self.url,
-            json=payload,
-            headers=self.headers,
-            timeout=self.timeout,
-        )
+        async with self._throttle or nullcontext():
+            response = await self._client.post(
+                self.url,
+                json=payload,
+                headers=self.headers,
+                timeout=self.timeout,
+            )
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):

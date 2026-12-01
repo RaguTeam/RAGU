@@ -39,7 +39,7 @@ class GlobalSettings:
 
     language: str = "english"
 
-    tokenizer_embedder_backend: Literal["tiktoken", "local"] = "tiktoken"
+    tokenizer_embedder_backend: Literal["tiktoken", "local", "vllm"] = "tiktoken"
     tokenizer_llm_backend: Literal["tiktoken", "local"] = "tiktoken"
     tokenizer_embedder_name: str = "text-embedding-3-large"
     tokenizer_llm_name: str = "gpt-4o"
