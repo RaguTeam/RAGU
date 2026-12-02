@@ -57,6 +57,54 @@ async for delta in llm.stream_chat_completion([
     print(delta, end="")
 ```
 
+#### Reasoning and provider-specific options
+
+`CachedAsyncOpenAI` forwards `reasoning_effort` and `extra_body` for plain-text,
+structured-output, tool-calling, batch, and streaming chat requests. The model
+and server must support the selected options; RAGU does not validate
+provider-specific values.
+
+For an OpenAI-compatible provider, set a constructor default and override it for
+a specific request when needed:
+
+```python
+llm = LLMOpenAI(
+    client=client,
+    model_name="reasoning-model",
+    reasoning_effort="high",
+)
+result = await llm.chat_completion(
+    [{"role": "user", "content": "Solve the problem."}],
+    reasoning_effort="low",
+)
+```
+
+For vLLM chat-template settings, use `extra_body`:
+
+```python
+llm = LLMOpenAI(
+    client=client,
+    model_name="reasoning-model",
+    extra_body={"chat_template_kwargs": {"enable_thinking": True}},
+)
+result = await llm.chat_completion(
+    [{"role": "user", "content": "Answer without extended reasoning."}],
+    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+)
+```
+
+Per-call values override constructor values. `extra_body` is replaced as a
+whole, not merged recursively, so a per-call dictionary must contain every
+provider-specific field needed by that request. The RAGU-managed fields
+`response_format`, `tools`, and `tool_choice` cannot be overridden through
+`extra_body`.
+
+Reasoning options are included in response-cache keys. Responses with different
+reasoning settings therefore use different cache entries. These options control
+generation only: chat results still contain final `content` or a validated
+Pydantic object, and streaming still yields only content deltas, not reasoning
+text.
+
 ### Embedder and EmbedderOpenAI
 
 `Embedder` is the abstract embedding interface. `EmbedderOpenAI` is the

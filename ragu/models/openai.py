@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator, MutableMapping, Sequence
+from collections.abc import AsyncIterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from pathlib import Path
@@ -26,6 +26,36 @@ from ragu.common.logger import logger
 
 
 DEFAULT_RETRY_TIMES_SEC: Sequence[float] = (2, 4, 8)
+_CHAT_OPTION_NAMES = ('temperature', 'top_p', 'reasoning_effort', 'extra_body')
+_EXTRA_BODY_RESERVED_KEYS = frozenset(('response_format', 'tools', 'tool_choice'))
+
+
+def _prepare_chat_options(kwargs: dict[str, Any], method_name: str) -> dict[str, Any]:
+    recognized_kwargs = {
+        key: kwargs.pop(key, omit)
+        for key in _CHAT_OPTION_NAMES
+    }
+    if kwargs:
+        supported_options = ', '.join(_CHAT_OPTION_NAMES)
+        raise TypeError(
+            f'Unsupported {method_name} arguments: {sorted(kwargs)}. '
+            f'Supported extra arguments: {supported_options}.'
+        )
+
+    extra_body = recognized_kwargs['extra_body']
+    if extra_body is omit:
+        recognized_kwargs.pop('extra_body')
+        return recognized_kwargs
+    if not isinstance(extra_body, Mapping):
+        raise TypeError('extra_body must be a mapping.')
+
+    conflicts = sorted(_EXTRA_BODY_RESERVED_KEYS.intersection(extra_body))
+    if conflicts:
+        raise ValueError(
+            f'extra_body must not override RAGU-managed fields: {conflicts}.'
+        )
+    recognized_kwargs['extra_body'] = dict(extra_body)
+    return recognized_kwargs
 
 
 def _is_retryable_exception(exc: BaseException) -> bool:
@@ -56,6 +86,14 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
       passed `tool_definition` that contain the output format schema.
     - If `as_tool=False`: calls `client.beta.chat.completions.parse` and
       passed the `response_format` argument.
+
+    ### Generation options
+
+    Chat completions accept `temperature`, `top_p`, `reasoning_effort`, and
+    `extra_body`. Provider-specific fields belong in `extra_body`; support for
+    reasoning options depends on the model and server. The RAGU-managed fields
+    `response_format`, `tools`, and `tool_choice` cannot be overridden through
+    `extra_body`.
 
     ### Rate limits and retrying
     
@@ -253,7 +291,9 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
         :param conversation: OpenAI-format chat messages.
         :param output_schema: ``str`` for text output or ``BaseModel`` subclass
             for structured output.
-        :param kwargs: Forwarded generation options (for example temperature).
+        :param kwargs: Generation options: ``temperature``, ``top_p``,
+            ``reasoning_effort``, or ``extra_body``. Provider-specific fields
+            belong in ``extra_body`` and are included in the cache key.
         :returns: Model response as ``str`` or validated schema instance.
         """
         return await self._cached_chat_completion(
@@ -278,19 +318,12 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
 
         :param model_name: Provider model name.
         :param conversation: OpenAI-format chat messages.
-        :param kwargs: Supported generation options.
+        :param kwargs: Generation options: ``temperature``, ``top_p``,
+            ``reasoning_effort``, or ``extra_body``.
         :returns: Async iterator of text deltas.
         """
         logger.debug(f'Sending stream_chat_completion API request to {model_name}...')
-        recognized_kwargs = {
-            k: kwargs.pop(k, omit)
-            for k in ['temperature', 'top_p']
-        }
-        if kwargs:
-            raise TypeError(
-                f'Unsupported stream_chat_completion arguments: {sorted(kwargs)}. '
-                f'Supported extra arguments: temperature, top_p.'
-            )
+        recognized_kwargs = _prepare_chat_options(kwargs, 'stream_chat_completion')
         if self.max_completion_tokens is not None:
             recognized_kwargs['max_completion_tokens'] = self.max_completion_tokens
 
@@ -395,19 +428,12 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
         :param output_schema: ``str`` for text output or ``BaseModel`` subclass.
         :param as_tool: If ``True``, enforces schema via tool-calling API.
             If ``False``, uses ``beta.chat.completions.parse``.
-        :param kwargs: Supported generation options.
+        :param kwargs: Generation options: ``temperature``, ``top_p``,
+            ``reasoning_effort``, or ``extra_body``.
         :returns: Raw text or parsed schema instance.
         """
         logger.debug(f'Sending chat_completion API request with schema {output_schema.__name__}...')
-        recognized_kwargs = {
-            k: kwargs.pop(k, omit)
-            for k in ['temperature', 'top_p']
-        }
-        if kwargs:
-            raise TypeError(
-                f'Unsupported chat_completion arguments: {sorted(kwargs)}. '
-                f'Supported extra arguments: temperature, top_p.'
-            )
+        recognized_kwargs = _prepare_chat_options(kwargs, 'chat_completion')
         if self.max_completion_tokens is not None:
             recognized_kwargs['max_completion_tokens'] = self.max_completion_tokens
         if issubclass(output_schema, str):
