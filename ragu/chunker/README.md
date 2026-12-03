@@ -63,6 +63,9 @@ Sentence-transformer based semantic splitter.
 
 - Purpose: split by sentence boundaries and recursively separate less similar sentence spans.
 - Important parameters: `model_name`, `max_chunk_size`, `device`.
+- The token budget includes special tokens. A sentence that exceeds it is split
+  at word boundaries, falling back to Unicode character boundaries for long words.
+  A budget that cannot fit any text prefix with its special tokens raises `ValueError`.
 - External dependency: `sentence_transformers`.
 
 ```python
@@ -132,7 +135,7 @@ Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonk
 - Local images attached during `a_split()` must resolve inside the document folder, including symlink targets; paths outside it raise `ValueError`. Missing images use a text-only request.
 - `Document.from_mineru(folder)` loads `markdown.md` and `structured_content.json`.
 
-Example: [`examples/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
+Example: [`examples/markdown_chunking_example.ipynb`](../../examples/markdown_chunking_example.ipynb).
 
 ## Data Flow
 

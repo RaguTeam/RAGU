@@ -88,8 +88,11 @@ class SemanticTextChunker(BaseChunker):
         :param model_name: Name of the sentence-transformer model.
         :param max_chunk_size: Maximum number of tokens per chunk.
         :param device: Device for model execution.
+        :raises ValueError: If the token budget is not a positive integer.
         """
         super().__init__()
+        if not isinstance(max_chunk_size, int) or max_chunk_size <= 0:
+            raise ValueError("max_chunk_size must be a positive integer")
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as e:
@@ -168,15 +171,63 @@ class SemanticTextChunker(BaseChunker):
             embeddings = self._embed(sentences)
             similarities = self._compute_similarities(embeddings)
             merged_chunks = self._merge_sentences(sentences, similarities)
+            bounded_chunks = [
+                part for text in merged_chunks for part in self._split_long_chunk(text)
+            ]
 
             # TODO: add doc_id from Document class, do not calculate it here
             doc_id = compute_mdhash_id(document)
-            for i, text in enumerate(merged_chunks):
+            for i, text in enumerate(bounded_chunks):
                 all_chunks.append(
                     Chunk(content=text, chunk_order_idx=i, doc_id=doc_id)
                 )
 
         return all_chunks
+
+    def _split_long_chunk(self, text: str) -> list[str]:
+        """Split oversized text at word boundaries, then at Unicode characters."""
+        def token_count(value: str) -> int:
+            return len(self.model.tokenizer.encode(
+                value, add_special_tokens=True, truncation=False,
+            ))
+
+        if token_count(text) <= self.max_chunk_size:
+            return [text]
+
+        chunks: list[str] = []
+        start = 0
+        while start < len(text):
+            while start < len(text) and text[start].isspace():
+                start += 1
+            if start == len(text):
+                break
+            low, high, end = start + 1, len(text), start
+            while low <= high:
+                middle = (low + high) // 2
+                if token_count(text[start:middle].strip()) <= self.max_chunk_size:
+                    end = middle
+                    low = middle + 1
+                else:
+                    high = middle - 1
+            if end == start:
+                # Completing a BPE or WordPiece token can reduce the token count.
+                # Binary search can therefore miss every fitting prefix.
+                for candidate in range(start + 1, len(text) + 1):
+                    if token_count(text[start:candidate].strip()) <= self.max_chunk_size:
+                        end = candidate
+                        break
+                if end == start:
+                    raise ValueError("max_chunk_size cannot fit any text prefix with special tokens")
+
+            if end < len(text):
+                boundary = end
+                while boundary > start and not text[boundary].isspace():
+                    boundary -= 1
+                if boundary > start and token_count(text[start:boundary].strip()) <= self.max_chunk_size:
+                    end = boundary
+            chunks.append(text[start:end].strip())
+            start = end
+        return chunks
 
 
 class SmartSemanticChunker(BaseChunker):
