@@ -37,6 +37,9 @@ Sentence-aware fixed-size chunker.
 
 - Purpose: split text by `razdel.sentenize`, then merge sentences until `max_chunk_size` characters.
 - Important parameters: `max_chunk_size`, `overlap`.
+- The character limit includes overlap. Oversized sentences are split at word
+  boundaries, with character splitting for words that exceed the available space.
+  The size must be positive and `0 <= overlap < max_chunk_size`.
 
 ```python
 import asyncio
@@ -132,7 +135,7 @@ Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonk
 - Local images attached during `a_split()` must resolve inside the document folder, including symlink targets; paths outside it raise `ValueError`. Missing images use a text-only request.
 - `Document.from_mineru(folder)` loads `markdown.md` and `structured_content.json`.
 
-Example: [`examples/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
+Example: [`examples/markdown_chunking_example.ipynb`](../../examples/markdown_chunking_example.ipynb).
 
 ## Data Flow
 
