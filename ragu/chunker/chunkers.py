@@ -161,7 +161,7 @@ class SemanticTextChunker(BaseChunker):
         all_chunks: list[Chunk] = []
 
         for doc_idx, document in enumerate(tqdm(documents, desc="Splitting documents semantically")):
-            sentences = self._sentenize(document)
+            sentences = [sentence for sentence in self._sentenize(document) if sentence.strip()]
             if not sentences:
                 continue
 
