@@ -34,6 +34,7 @@ from ragu.search_engine.naive_search import (
     NaiveSearchResult,
     NaiveSearchRetrieve,
 )
+from ragu.search_engine.query_plan import QueryPlanRetrieve
 
 
 def build_client(missing: str = "", **overrides) -> TestClient:
@@ -484,6 +485,39 @@ class TestResponseConversion:
             used_query_plan=True,
         )
         assert len(sources) == 1
+
+    def test_combined_plan_retrieval_exposes_child_sources_without_answer_context(self):
+        shared = make_retrieval("shared evidence")
+        answers = {
+            "q1": SearchEngineResponse(query="a", response="answer a", retrieval=shared),
+            "q2": SearchEngineResponse(
+                query="b", response="answer b",
+                retrieval=make_retrieval("shared evidence", "branch evidence"),
+            ),
+        }
+        retrieval = QueryPlanRetrieve(query="original", result=answers)
+        # Streaming reads sources directly from the combined retrieval.
+        sources = extract_sources(retrieval)
+        assert [source.content for source in sources] == ["shared evidence", "branch evidence"]
+        assert all(source.type == "chunk" for source in sources)
+
+        _, response_sources, subqueries = to_outcome(
+            SearchEngineResponse(
+                query="original", response="complete answer", retrieval=retrieval, payload=answers,
+            ),
+            used_query_plan=True,
+        )
+        assert response_sources == sources
+        assert [subquery.answer for subquery in subqueries] == ["answer a", "answer b"]
+
+    def test_combined_plan_without_evidence_does_not_report_answers_as_sources(self):
+        answers = {
+            "q1": SearchEngineResponse(
+                query="a", response="ungrounded answer",
+                retrieval=NaiveSearchRetrieve(query="a", result=NaiveSearchResult()),
+            ),
+        }
+        assert extract_sources(QueryPlanRetrieve(query="original", result=answers)) == []
 
     def test_an_empty_sink_still_reports_the_subquery_evidence(self):
         # An empty sink retrieval used to make the whole request a 409 even when

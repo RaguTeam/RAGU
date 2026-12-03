@@ -20,6 +20,7 @@ from ragu.search_engine.global_search import GlobalSearchResult
 from ragu.search_engine.local_search import LocalSearchResult
 from ragu.search_engine.mix_search import MixSearchResult
 from ragu.search_engine.naive_search import NaiveSearchResult
+from ragu.search_engine.query_plan import QueryPlanRetrieve
 
 
 def _as_score(value: Any) -> float | None:
@@ -140,6 +141,8 @@ def extract_sources(retrieval: SearchEngineRetrieve[Any] | None) -> list[SourceI
     """
     if retrieval is None:
         return []
+    if isinstance(retrieval, QueryPlanRetrieve):
+        return _deduplicated(_subquery_sources(retrieval.result))
 
     result = retrieval.result
     if _sources_from_result.dispatch(type(result)) is not _UNREGISTERED:
@@ -191,9 +194,9 @@ def _subquery_sources(payload: dict[str, Any]) -> list[SourceItem]:
     """
     Collect the sources every subquery retrieved.
 
-    ``QueryPlanEngine`` answers the top-level query from the sink subquery
-    alone, so the evidence gathered for the other subqueries would otherwise be
-    dropped even though their answers are returned.
+    Read the underlying retrievals rather than treating generated subquery
+    answers as source documents. Also supports older responses that expose
+    only one subquery's retrieval at the top level.
 
     :param payload: ``SearchEngineResponse.payload``.
     :return: Sources from every subquery, in plan order.

@@ -412,6 +412,14 @@ print(result.response)
 
 `QueryPlanEngine` wraps any search engine and decomposes complex questions into dependent subqueries before producing the final answer.
 
+After executing all subqueries, it synthesizes an answer to the **original
+question** from the intermediate answers, including independent branches.
+`stream_query()` streams this final synthesis after the complete plan has run.
+Empty plans, duplicate IDs, unknown dependencies, and cycles raise `ValueError`
+before any subquery executes. The wrapper inherits the child engine's tokenizer
+and context budget. See the [query engine reference](../../ragu/search_engine/README.md#queryplanengine)
+for the combined retrieval container, streaming metadata, and synthesis prompt.
+
 ```python
 from ragu.search_engine import QueryPlanEngine
 

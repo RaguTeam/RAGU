@@ -124,6 +124,7 @@ through `RaguGenerativeModule`.
 | `cluster_summarize` | `ClusterSummarizationModel` | clustering pipeline |
 | `query_decomposition` | `QueryPlan` | `QueryPlanEngine` |
 | `query_rewrite` | `RewriteQuery` | `QueryPlanEngine` |
+| `query_plan_synthesis` | `str` | `QueryPlanEngine` |
 | `object_description` | `str` | Markdown chunkers |
 | `table_relations` | `RelationsExtractionModel` | `NearbyRelationExtractor` (tables) |
 | `formula_relations` | `RelationsExtractionModel` | `NearbyRelationExtractor` (formulas) |
@@ -201,7 +202,7 @@ Used by:
 - `ragu.triplet` extraction and validation prompts
 - `ragu.graph` entity/relation/community summarization prompts
 - `ragu.search_engine` answer-generation prompts
-- `ragu.search_engine.QueryPlanEngine` decomposition/rewrite prompts
+- `ragu.search_engine.QueryPlanEngine` decomposition/rewrite/synthesis prompts
 
 ## Usage Examples
 

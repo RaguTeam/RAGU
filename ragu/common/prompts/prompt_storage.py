@@ -32,6 +32,7 @@ from ragu.common.prompts.default_templates import (
     DEFAULT_CLUSTER_SUMMARIZER_PROMPT,
     DEFAULT_QUERY_DECOMPOSITION_PROMPT,
     DEFAULT_QUERY_REWRITE_PROMPT,
+    DEFAULT_QUERY_PLAN_SYNTHESIS_PROMPT,
     DEFAULT_OBJECT_DESCRIPTION_PROMPT,
     DEFAULT_TABLE_RELATIONS_PROMPT,
     DEFAULT_TABLE_RELATIONS_USER_PROMPT,
@@ -241,6 +242,14 @@ DEFAULT_PROMPT_TEMPLATES: dict[str, RAGUInstruction] = {
         ),
         pydantic_model=RewriteQuery,
         description="Prompt for rewriting a subquery using answers from its dependencies.",
+    ),
+
+    "query_plan_synthesis": RAGUInstruction(
+        messages=ChatMessages.from_messages(
+            [UserMessage(content=DEFAULT_QUERY_PLAN_SYNTHESIS_PROMPT)]
+        ),
+        pydantic_model=str,
+        description="Prompt for answering the original question from all completed subqueries.",
     ),
 
     "object_description": RAGUInstruction(
