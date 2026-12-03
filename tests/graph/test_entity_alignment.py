@@ -445,13 +445,18 @@ async def test_frida_decider_sends_one_request_per_candidate():
     requests = [call.args[0] for call in client.decide.await_args_list]
     assert len(requests) == len(candidates)
     for request in requests:
-        assert request["state"]["source_entity"]["id"] == source.id
+        assert request["state"]["source_entity"] == {
+            "name": source.entity_name,
+            "type": source.entity_type,
+            "description": source.description,
+        }
         assert request["state"]["candidate_entities"] == []
         question = request["questions"]["same_entity"]
         assert question["type"] == "noul"
         assert len([
             candidate for candidate in candidates
             if candidate.entity_name in question["instructions"]
+            and candidate.description in question["instructions"]
         ]) == 1
     covered = sorted(
         next(

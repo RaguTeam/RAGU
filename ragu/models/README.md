@@ -263,9 +263,10 @@ it decides which candidates denote the same real-world entity.
   structured-output completion for all candidates.
 - `FridaEntityDecider` asks a FRIDA-Decisions-style model
   (`HTTPDecisionClient`) one `noul` question per candidate. The state carries
-  only the source entity, the candidate name is embedded in the instruction
-  (`instruction_template`, `{name}` placeholder), and `candidate_entities`
-  stays empty. One request per candidate is required: the deployed `frida_jev`
+  only the source entity without its internal ID, the candidate name and
+  description are embedded in the instruction (`instruction_template`, `{name}`
+  and optional `{description}` placeholders), and `candidate_entities` stays
+  empty. One request per candidate is required: the deployed `frida_jev`
   model does not discriminate candidates sent in a single batched request, so
   batched positional instructions must not be used.
 
@@ -273,7 +274,7 @@ it decides which candidates denote the same real-world entity.
 |-----------|-------------|---------|
 | `decider_client` | `DecisionClient` (typically `HTTPDecisionClient`) | — |
 | `threshold` | Minimum `noul` probability to accept a candidate | `0.5` |
-| `instruction_template` | `noul` question template with a `{name}` placeholder; defaults to the built-in template for `Settings.language` (`RU_FRIDA_INSTRUCTION_TEMPLATE` for Russian, `EN_FRIDA_INSTRUCTION_TEMPLATE` otherwise) | `None` |
+| `instruction_template` | `noul` question template with a `{name}` placeholder and an optional `{description}` placeholder; defaults to the built-in template for `Settings.language` (`RU_FRIDA_INSTRUCTION_TEMPLATE` for Russian, `EN_FRIDA_INSTRUCTION_TEMPLATE` otherwise) | `None` |
 | `criteria` | Optional option-to-description map added to the question | `None` |
 
 `HTTPDecisionClient` parameters:
