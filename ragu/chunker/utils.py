@@ -111,7 +111,8 @@ def resolve(spans: list[Span]) -> list[Span]:
 
 def mask(text: str, spans: list[Span]) -> str:
     for span in spans:
-        text = text[:span.start] + " " * (span.end - span.start) + text[span.end:]
+        hidden = re.sub(r"[^\r\n]", " ", text[span.start:span.end])
+        text = text[:span.start] + hidden + text[span.end:]
     return text
 
 
