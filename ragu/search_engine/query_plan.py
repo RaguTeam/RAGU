@@ -1,6 +1,8 @@
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Dict, List
 
+from ragu.common.global_parameters import Settings
 from ragu.common.prompts.default_models import SubQuery, QueryPlan, RewriteQuery
 from ragu.common.prompts.messages import ChatMessages, render
 from ragu.common.prompts.prompt_storage import RAGUInstruction, require_prompt_schema
@@ -13,6 +15,23 @@ from ragu.search_engine.base_engine import (
 )
 from ragu.search_engine.search_functional import _topological_sort
 from typing_extensions import override
+
+
+@dataclass(slots=True)
+class QueryPlanRetrieve(SearchEngineRetrieve[Dict[str, SearchEngineResponse]]):
+    """Completed subquery answers and their underlying retrieval evidence.
+
+    ``result`` maps subquery ids to their complete child-engine responses.
+    Each response retains its own retrieval container and metadata.
+    """
+
+    @override
+    def to_text(self) -> str:
+        """Render all subquery questions and answers for final synthesis."""
+        return "\n\n".join(
+            f"Subquery {subquery_id}: {answer.query}\nAnswer: {answer}"
+            for subquery_id, answer in self.result.items()
+        )
 
 
 class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
@@ -28,18 +47,27 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
          answered through one batched ``engine.batch_query`` call, so independent
          subqueries — even from different top-level queries — are answered
          together.
-      4. Each input query returns the answer of its plan's final (sink) subquery.
+      4. Synthesize an answer to every original question from all of its
+         completed subqueries, batching final generation across questions.
     """
 
     def __init__(self, engine: BaseEngine[Any, Any]):
         """
         Initialize a query planner around an existing search engine.
 
-        :param engine: Engine used to answer each planned subquery.
+        :param engine: Engine used to answer each planned subquery. Its tokenizer,
+            context budget, and output language are reused by the planner.
         """
-        _PROMPTS_NAMES = ["query_decomposition", "query_rewrite"]
-        super().__init__(engine.llm, prompts=_PROMPTS_NAMES)
+        prompts = ["query_decomposition", "query_rewrite", "query_plan_synthesis"]
+        super().__init__(
+            engine.llm,
+            prompts=prompts,
+            max_context_length=engine.truncation.max_tokens,
+            tokenizer_backend=engine.truncation.tokenizer_type,
+            tokenizer_model=engine.truncation.model_id,
+        )
         self.engine: BaseEngine[Any, Any] = engine
+        self.language: str = getattr(engine, "language", Settings.language)
 
     async def process_queries(self, queries: List[str]) -> List[List[SubQuery]]:
         """
@@ -64,7 +92,9 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
             ),
             desc="QueryPlan decompose",
         )
-        return [plan.subqueries for plan in plans]
+        if len(plans) != len(queries):
+            raise ValueError("Query decomposition must return one plan per query")
+        return [_topological_sort(plan.subqueries) for plan in plans]
 
     async def process_query(self, query: str) -> List[SubQuery]:
         """
@@ -113,6 +143,8 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
             ),
             desc="QueryPlan rewrite",
         )
+        if len(responses) != len(subqueries):
+            raise ValueError("Query rewriting must return one result per subquery")
 
         rewritten: List[SubQuery] = []
         for subquery, response in zip(subqueries, responses):
@@ -166,34 +198,19 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
                 rewritten[i] = new_subquery
         return rewritten
 
-    def _assemble_response(
+    def _render_synthesis(
         self,
         query: str,
-        plan: List[SubQuery],
-        answers: Dict[str, SearchEngineResponse],
-    ) -> SearchEngineResponse:
-        """
-        Build the final response for one top-level query from its answered plan.
-
-        :param query: The original top-level query.
-        :param plan: The query's subquery DAG.
-        :param answers: Answers for every subquery in the plan, keyed by id.
-        :return: ``SearchEngineResponse`` whose answer/retrieval come from the
-            plan's sink subquery and whose ``payload`` holds all subquery answers.
-        """
-        if not plan:
-            return SearchEngineResponse(
-                query=query, response="", retrieval=None, payload={}  # type: ignore[arg-type]
-            )
-
-        sink = _topological_sort(plan)[-1]
-        sink_response = answers[sink.id]
-        return SearchEngineResponse(
+        retrieval: QueryPlanRetrieve,
+    ) -> ChatMessages:
+        """Render an original question with token-limited subquery evidence."""
+        instruction = self.get_prompt("query_plan_synthesis")
+        return render(
+            instruction.messages,
             query=query,
-            response=sink_response.response,
-            retrieval=sink_response.retrieval,
-            payload=dict(answers),
-        )
+            context=self.truncation(str(retrieval)),
+            language=self.language,
+        )[0]
 
     @override
     async def query(self, query: str, params: EngineParams | None = None) -> SearchEngineResponse:
@@ -204,9 +221,10 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
 
         :param query: The complex natural-language query to answer.
         :param params: Query parameters forwarded to the underlying engine.
-        :return: ``SearchEngineResponse`` whose ``response`` is the final subquery
-            answer, ``retrieval`` is the final subquery retrieval, and ``payload``
-            contains all subquery responses by id.
+        :return: Synthesized answer with a :class:`QueryPlanRetrieve` retaining
+            every subquery response. ``payload`` also maps subquery ids to their
+            responses for compatibility.
+        :raises ValueError: If the plan is empty or its graph is invalid.
         """
         return (await self.batch_query([query], params))[0]
 
@@ -217,7 +235,7 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
         params: EngineParams | None = None,
     ) -> List[SearchEngineResponse]:
         """
-        Execute the plan-and-execute pipeline for a batch of queries.
+        Execute all plans and synthesize answers to the original questions.
 
         All queries are decomposed in one batched call, then every plan is run in
         lockstep: at each step the subqueries that are ready across all plans are
@@ -227,14 +245,47 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
 
         :param queries: The complex natural-language queries to answer.
         :param params: Query parameters forwarded to the underlying engine.
-        :return: ``SearchEngineResponse`` objects aligned with ``queries``.
-        :raises ValueError: If a plan's dependencies contain a cycle or reference
-            an unknown subquery id.
+        :return: Synthesized ``SearchEngineResponse`` objects aligned with
+            ``queries``, each retaining all subquery answers and retrievals.
+        :raises ValueError: If any plan is empty, ids are duplicated, or
+            dependencies contain a cycle or reference an unknown subquery id.
         """
         if not queries:
             return []
 
-        plans: List[List[SubQuery]] = await self.process_queries(queries)
+        _, answers = await self._execute_plans(queries, params)
+        retrievals = [
+            QueryPlanRetrieve(query=query, result=dict(plan_answers))
+            for query, plan_answers in zip(queries, answers)
+        ]
+        instruction = self.get_prompt("query_plan_synthesis")
+        responses = await self.llm.batch_chat_completion(
+            [self._render_synthesis(query, retrieval).to_openai()
+             for query, retrieval in zip(queries, retrievals)],
+            output_schema=instruction.pydantic_model,
+            desc="QueryPlan synthesize",
+        )
+        if len(responses) != len(queries):
+            raise ValueError("Query synthesis must return one answer per query")
+        return [
+            SearchEngineResponse(
+                query=query,
+                response=response,
+                retrieval=retrieval,
+                payload=dict(retrieval.result),
+            )
+            for query, response, retrieval in zip(queries, responses, retrievals)
+        ]
+
+    async def _execute_plans(
+        self,
+        queries: List[str],
+        params: EngineParams | None,
+    ) -> tuple[List[List[SubQuery]], List[Dict[str, SearchEngineResponse]]]:
+        """Validate every plan before executing shared dependency frontiers."""
+        plans = [_topological_sort(plan) for plan in await self.process_queries(queries)]
+        if len(plans) != len(queries):
+            raise ValueError("Query decomposition must return one plan per query")
 
         answers: List[Dict[str, SearchEngineResponse]] = [{} for _ in plans]
         pending: List[List[SubQuery]] = [list(plan) for plan in plans]
@@ -260,6 +311,8 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
                 [subquery.query for subquery in rewritten],
                 params,
             )
+            if len(responses) != len(frontier):
+                raise ValueError("Child engine must return one answer per subquery")
 
             for plan_idx, subquery, response in zip(frontier_plan_idx, frontier, responses):
                 answers[plan_idx][subquery.id] = response
@@ -268,10 +321,7 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
                 resolved = answers[plan_idx]
                 pending[plan_idx] = [sq for sq in pending[plan_idx] if sq.id not in resolved]
 
-        return [
-            self._assemble_response(query, plan, plan_answers)
-            for query, plan, plan_answers in zip(queries, plans, answers)
-        ]
+        return plans, answers
 
     @override
     async def stream_query(
@@ -280,66 +330,29 @@ class QueryPlanEngine(BaseEngine[EngineParams, SearchEngineRetrieve[Any]]):
         params: EngineParams | None = None,
     ) -> AsyncIterator[SearchEngineStreamEvent]:
         """
-        Execute a planned query and stream the final sink subquery answer.
+        Execute all subqueries and stream synthesis of the original question.
 
-        Dependency subqueries are executed normally because their complete
-        answers are needed to rewrite downstream subqueries. Once the sink
-        subquery is ready, it is rewritten and delegated to the wrapped engine's
-        ``stream_query`` method.
+        All subqueries are executed normally so their complete answers can be
+        used for rewriting and synthesis. Final generation uses the shared LLM's
+        ``stream_chat_completion`` method and the same prompt as ``batch_query``.
 
         :param query: The complex natural-language query to answer.
         :param params: Query parameters forwarded to the underlying engine.
         :returns: Async iterator of final-answer text deltas.
-        :raises ValueError: If plan dependencies contain a cycle or reference an
-            unknown subquery id.
+        :raises ValueError: If the plan is empty, ids are duplicated, or
+            dependencies contain a cycle or reference an unknown subquery id.
         """
-        plan = await self.process_query(query)
-        if not plan:
-            return
-
-        sink = _topological_sort(plan)[-1]
-        answers: Dict[str, SearchEngineResponse] = {}
-        pending: List[SubQuery] = list(plan)
-
-        while pending:
-            frontier = [
-                subquery
-                for subquery in pending
-                if all(dep in answers for dep in subquery.depends_on)
-            ]
-            if not frontier:
-                raise ValueError("Query plan dependencies contain a cycle or an unknown id")
-
-            non_sink_frontier = [subquery for subquery in frontier if subquery.id != sink.id]
-            if non_sink_frontier:
-                rewritten = await self._rewrite_frontier(
-                    non_sink_frontier,
-                    [answers for _ in non_sink_frontier],
-                )
-                responses = await self.engine.batch_query(
-                    [subquery.query for subquery in rewritten],
-                    params,
-                )
-                for subquery, response in zip(non_sink_frontier, responses):
-                    answers[subquery.id] = response
-
-                pending = [subquery for subquery in pending if subquery.id not in answers]
-                continue
-
-            rewritten_sink = await self._rewrite_subquery(sink, answers) if sink.depends_on else sink
-            payload = {
-                "answers": dict(answers),
-                "plan": plan,
-                "sink_subquery": rewritten_sink,
-            }
-            async for event in self.engine.stream_query(rewritten_sink.query, params):
-                yield SearchEngineStreamEvent(
-                    query=query,
-                    retrieval=event.retrieval,
-                    delta=event.delta,
-                    payload=payload | event.payload,
-                )
-            return
+        plans, answers = await self._execute_plans([query], params)
+        retrieval = QueryPlanRetrieve(query=query, result=dict(answers[0]))
+        conversation = self._render_synthesis(query, retrieval).to_openai()
+        payload = {"answers": dict(answers[0]), "plan": plans[0]}
+        async for delta in self.llm.stream_chat_completion(conversation):
+            yield SearchEngineStreamEvent(
+                query=query,
+                retrieval=retrieval,
+                delta=delta,
+                payload=payload,
+            )
 
     @override
     async def search(self, query: str, params: EngineParams | None = None) -> SearchEngineRetrieve:

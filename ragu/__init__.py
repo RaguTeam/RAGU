@@ -28,6 +28,7 @@ from ragu.search_engine import (
     MixSearchEngine,
     NaiveSearchEngine,
     QueryPlanEngine,
+    QueryPlanRetrieve,
     SearchEngineStreamEvent,
 )
 
@@ -50,6 +51,7 @@ __all__ = [
     "MixSearchEngine",
     "NaiveSearchEngine",
     "QueryPlanEngine",
+    "QueryPlanRetrieve",
     "SearchEngineStreamEvent",
     "ArtifactsExtractorLLM",
     "TwoStageArtifactsExtractorLLM",
