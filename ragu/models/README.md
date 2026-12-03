@@ -57,6 +57,54 @@ async for delta in llm.stream_chat_completion([
     print(delta, end="")
 ```
 
+#### Reasoning and provider-specific options
+
+`CachedAsyncOpenAI` forwards `reasoning_effort` and `extra_body` for plain-text,
+structured-output, tool-calling, batch, and streaming chat requests. The model
+and server must support the selected options; RAGU does not validate
+provider-specific values.
+
+For an OpenAI-compatible provider, set a constructor default and override it for
+a specific request when needed:
+
+```python
+llm = LLMOpenAI(
+    client=client,
+    model_name="reasoning-model",
+    reasoning_effort="high",
+)
+result = await llm.chat_completion(
+    [{"role": "user", "content": "Solve the problem."}],
+    reasoning_effort="low",
+)
+```
+
+For vLLM chat-template settings, use `extra_body`:
+
+```python
+llm = LLMOpenAI(
+    client=client,
+    model_name="reasoning-model",
+    extra_body={"chat_template_kwargs": {"enable_thinking": True}},
+)
+result = await llm.chat_completion(
+    [{"role": "user", "content": "Answer without extended reasoning."}],
+    extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+)
+```
+
+Per-call values override constructor values. `extra_body` is replaced as a
+whole, not merged recursively, so a per-call dictionary must contain every
+provider-specific field needed by that request. The RAGU-managed fields
+`response_format`, `tools`, and `tool_choice` cannot be overridden through
+`extra_body`.
+
+Reasoning options are included in response-cache keys. Responses with different
+reasoning settings therefore use different cache entries. These options control
+generation only: chat results still contain final `content` or a validated
+Pydantic object, and streaming still yields only content deltas, not reasoning
+text.
+
 ### Embedder and EmbedderOpenAI
 
 `Embedder` is the abstract embedding interface. `EmbedderOpenAI` is the
@@ -204,6 +252,69 @@ for pairing sparse embedders with a hybrid vector backend.
 (Cohere/OpenAI-compatible reranker API) and `ScorerCrossEncoder`
 (local `sentence_transformers.CrossEncoder`). Scorers are optional and used by
 search engines to rerank retrieved chunks.
+
+### Entity alignment deciders
+
+`EntityDecider` is the abstract policy consumed by `EntityAligner`
+(`ragu.graph.entity_alignment`): given a source entity and candidate entities,
+it decides which candidates denote the same real-world entity.
+
+- `LLMEntityAlignmentDecider` delegates the judgment to a generic LLM: one
+  structured-output completion for all candidates.
+- `FridaEntityDecider` asks a FRIDA-Decisions-style model
+  (`HTTPDecisionClient`) one `noul` question per candidate. The state carries
+  only the source entity without its internal ID, the candidate name and
+  description are embedded in the instruction (`instruction_template`, `{name}`
+  and optional `{description}` placeholders), and `candidate_entities` stays
+  empty. One request per candidate is required: the deployed `frida_jev`
+  model does not discriminate candidates sent in a single batched request, so
+  batched positional instructions must not be used.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `decider_client` | `DecisionClient` (typically `HTTPDecisionClient`) | — |
+| `threshold` | Minimum `noul` probability to accept a candidate | `0.5` |
+| `instruction_template` | `noul` question template with a `{name}` placeholder and an optional `{description}` placeholder; defaults to the built-in template for `Settings.language` (`RU_FRIDA_INSTRUCTION_TEMPLATE` for Russian, `EN_FRIDA_INSTRUCTION_TEMPLATE` otherwise) | `None` |
+| `criteria` | Optional option-to-description map added to the question | `None` |
+
+`HTTPDecisionClient` parameters:
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `url` | Full URL of the decision endpoint | — |
+| `model_name` | Model identifier that enables the FRIDA vLLM `model/data` envelope | `None` |
+| `api_key` | Bearer token sent in the `Authorization` header | `None` |
+| `headers` | Additional HTTP headers | `None` |
+| `timeout` | Per-request timeout in seconds | `60.0` |
+| `client` | Externally managed `httpx.AsyncClient` | `None` |
+| `max_simultaneous` | Maximum number of in-flight requests; the excess is queued on an internal semaphore | `None` (unbounded) |
+
+`EntityAligner` runs decider calls for all candidate entities in parallel,
+and `FridaEntityDecider` sends one request per candidate — set
+`max_simultaneous` on the client to bound the in-flight load on the decision
+service (e.g. vLLM).
+
+```python
+from ragu.graph.entity_alignment import EntityAligner
+from ragu.models.decision_client import HTTPDecisionClient
+from ragu.models.decisions import FridaEntityDecider
+
+client = HTTPDecisionClient(
+    url="http://frida-host:8003/pooling",
+    model_name="frida_jev",
+    max_simultaneous=8,
+)
+decider = FridaEntityDecider(client, threshold=0.5)
+aligner = EntityAligner(embedder=embedder, decider=decider)
+```
+
+**Threshold calibration.** With the per-candidate request shape, measured
+`noul` probabilities on the deployed model separate cleanly: same/alias pairs
+score ≈ 0.7–0.95, different entities ≈ 0.1–0.5. A `threshold` of `0.5` is
+acceptable; `0.8` rejects true aliases. The request shape and the language of
+the instruction materially affect discrimination — run
+`await decider.calibrate(entity)` once per deployment to fail loudly when the
+model stops separating the two control probes.
 
 ## Data Flow
 

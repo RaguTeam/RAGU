@@ -19,7 +19,16 @@ from ragu.common.env import Env
 from ragu.common.global_parameters import Settings
 
 # Model clients
-from ragu.models import CachedAsyncOpenAI, EmbedderOpenAI, LLMOpenAI
+from ragu.models import (
+    CachedAsyncOpenAI,
+    EmbedderOpenAI,
+    EntityDecider,
+    EntityDecision,
+    EntityDecisionBatch,
+    FridaEntityDecider,
+    LLMEntityAlignmentDecider,
+    LLMOpenAI,
+)
 
 # Search engines
 from ragu.search_engine import (
@@ -57,6 +66,11 @@ __all__ = [
     "Settings",
     "CachedAsyncOpenAI",
     "EmbedderOpenAI",
+    "EntityDecider",
+    "EntityDecision",
+    "EntityDecisionBatch",
+    "FridaEntityDecider",
+    "LLMEntityAlignmentDecider",
     "LLMOpenAI",
     "SimpleChunker",
     "SmartSemanticChunker",
