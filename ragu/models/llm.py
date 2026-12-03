@@ -232,7 +232,9 @@ class LLMOpenAI(LLM):
 
         :param client: OpenAI-compatible backend client.
         :param model_name: Model identifier passed to backend calls.
-        :param kwargs: Default kwargs merged into each ``chat_completion`` call.
+        :param kwargs: Default generation options merged into each chat call.
+            ``CachedAsyncOpenAI`` supports ``temperature``, ``top_p``,
+            ``reasoning_effort``, and provider-specific ``extra_body``.
         
         Example:
         ```
@@ -284,6 +286,8 @@ class LLMOpenAI(LLM):
         :param output_schema: ``str`` or ``BaseModel`` subclass.
         :param kwargs: Per-call kwargs merged with constructor kwargs.
             Per-call values override constructor defaults on conflicts.
+            ``extra_body`` dictionaries are replaced as a whole, not merged
+            recursively.
         :returns: Response value as plain text or validated schema instance.
         """
         return await self.client.chat_completion(
@@ -304,6 +308,7 @@ class LLMOpenAI(LLM):
 
         :param conversation: OpenAI-format conversation messages.
         :param kwargs: Per-call kwargs merged with constructor kwargs.
+            Per-call values override constructor defaults on conflicts.
         :returns: Async iterator of text deltas.
         """
         async for chunk in self.client.stream_chat_completion(
