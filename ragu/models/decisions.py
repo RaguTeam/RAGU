@@ -48,10 +48,12 @@ def _entity_payload(entity: Entity) -> dict[str, str]:
 
 
 RU_FRIDA_INSTRUCTION_TEMPLATE = (
-    "Описывает ли «{name}» ту же реальную сущность, что и source_entity?"
+    "Описывает ли «{name}» с описанием «{description}» ту же реальную сущность, "
+    "что и source_entity?"
 )
 EN_FRIDA_INSTRUCTION_TEMPLATE = (
-    'Does "{name}" denote the same real-world entity as the source entity?'
+    'Does "{name}" with description "{description}" denote the same real-world '
+    "entity as the source entity?"
 )
 _FRIDA_CALIBRATION_PROBE_NAME = "K7XZQ-Calibration-Probe-0"
 
@@ -118,16 +120,17 @@ class FridaEntityDecider(EntityDecider):
 
     The deployed ``frida_jev`` model does not discriminate candidates sent in
     a single batched request, so each candidate is decided in its own request:
-    the state carries only the source entity, the candidate name is embedded
-    in the ``noul`` question instruction, and ``candidate_entities`` stays
-    empty. Candidates with probability greater than or equal to
-    ``threshold`` are accepted.
+    the state carries only the source entity without its internal ID, the
+    candidate name and description are embedded in the ``noul`` question
+    instruction, and ``candidate_entities`` stays empty. Candidates with
+    probability greater than or equal to ``threshold`` are accepted.
 
     :param decider_client: HTTP structured decision client.
     :param threshold: Minimum probability of the affirmative answer.
     :param instruction_template: ``noul`` question template with a ``{name}``
-        placeholder for the candidate name. When omitted, the built-in
-        template matching ``Settings.language`` is used.
+        placeholder for the candidate name and an optional ``{description}``
+        placeholder for its description. When omitted, the built-in template
+        matching ``Settings.language`` is used.
     :param criteria: Optional option-to-description map added to the question.
     """
 
@@ -223,13 +226,20 @@ class FridaEntityDecider(EntityDecider):
     async def _noul_probability(self, entity: Entity, candidate: Entity) -> float:
         question = {
             "type": "noul",
-            "instructions": self.instruction_template.format(name=candidate.entity_name),
+            "instructions": self.instruction_template.format(
+                name=candidate.entity_name,
+                description=candidate.description,
+            ),
         }
         if self.criteria:
             question["criteria"] = self.criteria
         request: DecisionRequest = {
             "state": {
-                "source_entity": _entity_payload(entity),
+                "source_entity": {
+                    "name": entity.entity_name,
+                    "type": entity.entity_type,
+                    "description": entity.description,
+                },
                 "candidate_entities": [],
             },
             "questions": {"same_entity": question},

@@ -90,7 +90,7 @@ class RemoteTokenTruncator:
     async def _tokenize(self, text: str, add_special_tokens: bool) -> list[int]:
         data = await self._client.post(
             '/tokenize',
-            cast_to=dict,
+            cast_to=dict[str, Any],
             body={
                 'model': self.model_name,
                 'prompt': text,
