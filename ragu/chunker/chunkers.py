@@ -1,5 +1,6 @@
 import nltk
 import numpy as np
+from bisect import bisect_right
 
 from typing import List, Callable
 from razdel import sentenize
@@ -21,8 +22,14 @@ class SimpleChunker(BaseChunker):
 
         :param max_chunk_size: Maximum chunk size in characters.
         :param overlap: Number of overlapping characters between consecutive chunks.
+        :raises ValueError: If the size is not positive or overlap is outside
+            ``0 <= overlap < max_chunk_size``.
         """
         super().__init__()
+        if not isinstance(max_chunk_size, int) or max_chunk_size <= 0:
+            raise ValueError("max_chunk_size must be a positive integer")
+        if not isinstance(overlap, int) or not 0 <= overlap < max_chunk_size:
+            raise ValueError("overlap must satisfy 0 <= overlap < max_chunk_size")
         self.max_chunk_size = max_chunk_size
         self.overlap = overlap
 
@@ -39,28 +46,11 @@ class SimpleChunker(BaseChunker):
 
         all_chunks: list[Chunk] = []
         for doc_idx, document in enumerate(tqdm(documents, desc="Splitting documents")):
-            sentences = [chunk.text for chunk in sentenize(document)]
-            current_chunk = ""
-            chunks: list[str] = []
+            sentences = [chunk.text for chunk in sentenize(document) if chunk.text.strip()]
+            chunks = self._split_sentences(sentences)
 
             # TODO: add doc_id from Document class, do not calculate it here
             doc_id = compute_mdhash_id(document)
-
-            for sentence in sentences:
-                if len(current_chunk) + len(sentence) <= self.max_chunk_size:
-                    current_chunk += sentence + " "
-                else:
-                    if current_chunk.strip():
-                        chunks.append(current_chunk.strip())
-                    if chunks and self.overlap > 0:
-                        current_chunk = (
-                            chunks[-1][-self.overlap:] + " " + sentence + " "
-                        )
-                    else:
-                        current_chunk = sentence + " "
-
-            if current_chunk.strip():
-                chunks.append(current_chunk.strip())
 
             for i, text in enumerate(chunks):
                 all_chunks.append(
@@ -68,6 +58,39 @@ class SimpleChunker(BaseChunker):
                 )
 
         return all_chunks
+
+    def _split_sentences(self, sentences: list[str]) -> list[str]:
+        """Prefer sentence and word boundaries while keeping overlap in budget."""
+        text = " ".join(sentences)
+        sentence_ends: list[int] = []
+        offset = 0
+        for sentence in sentences:
+            sentence_ends.append(offset + len(sentence))
+            offset += len(sentence) + 1
+
+        chunks: list[str] = []
+        start = 0
+        while start < len(text):
+            end = min(start + self.max_chunk_size, len(text))
+            if end < len(text):
+                index = bisect_right(sentence_ends, end) - 1
+                minimum_end = start + self.overlap
+                if index >= 0 and sentence_ends[index] > minimum_end:
+                    end = sentence_ends[index]
+                else:
+                    word_end = end
+                    while word_end > minimum_end and not text[word_end].isspace():
+                        word_end -= 1
+                    if word_end > minimum_end:
+                        end = word_end
+            if content := text[start:end].strip():
+                chunks.append(content)
+            if end == len(text):
+                break
+            start = end - self.overlap
+            while start < len(text) and text[start].isspace():
+                start += 1
+        return chunks
 
 
 class SemanticTextChunker(BaseChunker):
