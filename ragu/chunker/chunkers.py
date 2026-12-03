@@ -127,7 +127,11 @@ class SemanticTextChunker(BaseChunker):
         """
         if len(embeddings) < 2:
             return np.array([])
-        sims = np.sum(embeddings[:-1] * embeddings[1:], axis=1)
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        normalized = np.divide(
+            embeddings, norms, out=np.zeros_like(embeddings, dtype=float), where=norms != 0,
+        )
+        sims = np.sum(normalized[:-1] * normalized[1:], axis=1)
         return sims
 
     def _merge_sentences(self, sentences: List[str], similarities: np.ndarray) -> List[str]:
