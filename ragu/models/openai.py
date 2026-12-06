@@ -201,7 +201,7 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
                             'exception': repr(exc),
                         }
                     except TypeError:
-                        logger.warning('OpenAI Decisions: не удалось сохранить аргументы ошибки')
+                        logger.warning('OpenAI Decisions: failed to save error arguments')
                     raise
             self._uncached_decide = debug_decide
             self._uncached_chat_completion = save_args_on_exception(
@@ -259,7 +259,7 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
                 stop=stop_after_attempt(len(retry_times_sec) + 1),
                 wait=wait_chain(*[wait_fixed(t) for t in retry_times_sec]),
                 before_sleep=lambda state: logger.warning(
-                    'OpenAI Decisions: повтор после попытки {}', state.attempt_number,
+                    'OpenAI Decisions: retrying after attempt {}', state.attempt_number,
                 ),
                 reraise=True,
             )(self._uncached_decide)
@@ -347,7 +347,7 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
             raise
         finally:
             logger.debug(
-                'OpenAI Decisions: модель={}, вопросов={}, статус={}, длительность={:.3f} с',
+                'OpenAI Decisions: model={}, questions={}, status={}, duration={:.3f} s',
                 model_name, len(questions), status, time.monotonic() - start,
             )
 

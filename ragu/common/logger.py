@@ -1,12 +1,11 @@
 import logging
 import sys
 
-import openai
-
-openai._utils._logs.logger.setLevel(logging.WARNING)
-openai._utils._logs.httpx_logger.setLevel(logging.WARNING)
-
 from loguru import logger
+
+logging.getLogger("openai").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 
 LOG_FORMAT = (
     "<cyan>{time:HH:mm:ss}</cyan> | <level>{level: <8}</level> | <level>{message}</level>"

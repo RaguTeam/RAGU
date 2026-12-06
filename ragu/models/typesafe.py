@@ -207,7 +207,7 @@ class TypeSafeClient(ResponseCachingMixin):
                     raise
             finally:
                 logger.debug(
-                    'TypeSafe/Jev: model={}, questions={}, status={}, trial={}, time={:.3f} с',
+                    'TypeSafe/Jev: model={}, questions={}, status={}, trial={}, time={:.3f} s',
                     model_name, len(questions), status, attempt + 1, time.monotonic() - start,
                 )
             # AsyncExitStack has released the concurrency slot before retry backoff.

@@ -18,11 +18,11 @@ from ragu import (
 @pytest.mark.integration
 async def test_openrouter_mixed_decisions_and_cache():
     if os.environ.get('RAGU_DECISIONS_SMOKE') != '1':
-        pytest.skip('Для реального вызова задайте RAGU_DECISIONS_SMOKE=1')
+        pytest.skip('Set RAGU_DECISIONS_SMOKE=1 to enable live calls')
     config = dotenv_values(Path(__file__).resolve().parents[2] / '.env')
     key = config.get('OPENROUTER_API_KEY') or os.environ.get('OPENROUTER_API_KEY')
     if not key:
-        pytest.skip('В .env или окружении отсутствует OPENROUTER_API_KEY')
+        pytest.skip('OPENROUTER_API_KEY is missing from .env and the environment')
     model = (config.get('OPENROUTER_DECISION_MODEL')
              or os.environ.get('OPENROUTER_DECISION_MODEL') or 'typesafe/jev-1.14')
     state = {
