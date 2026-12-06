@@ -2,6 +2,7 @@
 FastAPI application factory.
 """
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -37,7 +38,7 @@ def create_app(
     settings = settings or ServiceSettings()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.startup_error = None
         app.state.backend = backend or build_backend(settings)

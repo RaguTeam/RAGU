@@ -12,6 +12,7 @@ Only ``python -m ragu.api`` calls :func:`configure_logging`. Importing
 """
 
 import logging
+from types import FrameType
 
 from ragu.common.logger import logger, set_level
 
@@ -40,7 +41,8 @@ class InterceptHandler(logging.Handler):
             level = record.levelno
 
         # Walk out of the logging machinery so loguru reports the real caller.
-        frame, depth = logging.currentframe(), 2
+        frame: FrameType | None = logging.currentframe()
+        depth = 2
         while frame is not None and frame.f_code.co_filename == logging.__file__:
             frame = frame.f_back
             depth += 1

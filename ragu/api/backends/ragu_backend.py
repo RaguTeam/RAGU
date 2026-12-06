@@ -4,8 +4,10 @@ Adapter over the RAGU engines.
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
-from typing import Any
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any, TypeVar
+
+from typing_extensions import override
 
 from ragu import (
     CachedAsyncOpenAI,
@@ -34,7 +36,12 @@ from ragu.api.models import ChildEngineReport, EngineReport, SearchMode
 from ragu.common.logger import logger
 from ragu.models.embedder import Embedder
 from ragu.models.llm import LLM
-from ragu.search_engine.base_engine import BaseEngine
+from ragu.search_engine.base_engine import (
+    BaseEngine,
+    ParamsT,
+    RetrieveT,
+    SearchEngineResponse,
+)
 from ragu.search_engine.global_search import GlobalSearchParams
 from ragu.search_engine.local_search import LocalParams
 from ragu.search_engine.mix_search import MixQueryParams
@@ -42,7 +49,10 @@ from ragu.search_engine.naive_search import NaiveSearchParams
 from ragu.search_engine.query_plan import QueryPlanEngine
 
 
-class RecordingEngine:
+_RecordedT = TypeVar("_RecordedT")
+
+
+class RecordingEngine(BaseEngine[ParamsT, RetrieveT]):
     """
     Child-engine proxy that remembers whether the child actually contributed.
 
@@ -52,23 +62,30 @@ class RecordingEngine:
     records the failure on the way past, before the ensemble swallows it.
     """
 
-    def __init__(self, engine: BaseEngine[Any, Any], mode: SearchMode):
+    def __init__(self, engine: BaseEngine[ParamsT, RetrieveT], mode: SearchMode) -> None:
         self.engine = engine
+        # Reuse the child's configuration without initializing another tokenizer.
+        self.llm = engine.llm
+        self.prompts = engine.prompts
+        self.truncation = engine.truncation
         self.mode = mode
         self.error: str | None = None
         self.called = False
 
-    @property
-    def llm(self) -> LLM:
-        return self.engine.llm
-
-    async def batch_search(self, queries: list[str], params: Any = None) -> Any:
+    @override
+    async def batch_search(self, queries: list[str], params: ParamsT | None = None) -> list[RetrieveT]:
         return await self._record(self.engine.batch_search, queries, params)
 
-    async def batch_query(self, queries: list[str], params: Any = None) -> Any:
+    @override
+    async def batch_query(self, queries: list[str], params: ParamsT | None = None) -> list[SearchEngineResponse]:
         return await self._record(self.engine.batch_query, queries, params)
 
-    async def _record(self, call: Any, queries: list[str], params: Any) -> Any:
+    async def _record(
+        self,
+        call: Callable[[list[str], ParamsT | None], Awaitable[_RecordedT]],
+        queries: list[str],
+        params: ParamsT | None,
+    ) -> _RecordedT:
         self.called = True
         try:
             return await call(queries, params)

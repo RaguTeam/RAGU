@@ -556,6 +556,8 @@ class TestEngineInvocation:
             self.calls = []
             self.retrievals = []
             self.llm = object()
+            self.prompts = {}
+            self.truncation = object()
             self.result = NaiveSearchResult(chunks=[make_chunk("text")], scores=[0.5])
 
         async def batch_query(self, queries, params=None):
@@ -1067,6 +1069,8 @@ class TestRecordingEngine:
 
         class Child:
             llm = object()
+            prompts = {}
+            truncation = object()
 
             async def batch_search(self, queries, params=None):
                 if fail:
@@ -1078,9 +1082,10 @@ class TestRecordingEngine:
 
         return RecordingEngine(Child(), "local")
 
-    async def test_a_successful_child_reports_ok(self):
+    @pytest.mark.parametrize("method", ["batch_search", "search", "batch_query", "query"])
+    async def test_a_successful_child_reports_ok(self, method):
         child = self.make_child()
-        await child.batch_search(["q"])
+        await getattr(child, method)(["q"] if method.startswith("batch_") else "q")
         report = child.report()
         assert (report.ok, report.error, report.mode) == (True, None, "local")
 
@@ -1111,6 +1116,8 @@ class TestMixDegradation:
     class WorkingChild:
         def __init__(self, llm):
             self.llm = llm
+            self.prompts = {}
+            self.truncation = object()
 
         async def batch_search(self, queries, params=None):
             return [
@@ -1129,6 +1136,8 @@ class TestMixDegradation:
     class FailingChild:
         def __init__(self, llm):
             self.llm = llm
+            self.prompts = {}
+            self.truncation = object()
 
         async def batch_search(self, queries, params=None):
             raise RuntimeError("entity vector store unreachable")
@@ -1442,6 +1451,8 @@ class TestLanguagePerRequest:
                 self.mode = mode
                 self.language = language
                 self.llm = object()
+                self.prompts = {}
+                self.truncation = object()
                 built.append((mode, language))
 
             async def batch_query(self, queries, params=None):
