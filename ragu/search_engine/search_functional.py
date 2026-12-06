@@ -1,9 +1,10 @@
 # Based on https://github.com/gusye1234/nano-graphrag/blob/main/nano_graphrag/
 
+from graphlib import TopologicalSorter
 from typing import Any, Callable, Dict, List, Sequence, TypeVar
 
 from ragu.chunker.types import Chunk
-from ragu.common.prompts.default_models import SubQuery
+from ragu.common.prompts.default_models import QueryPlan, SubQuery
 from ragu.graph.knowledge_graph import KnowledgeGraph
 from ragu.graph.types import Entity, Community, CommunitySummary, Relation
 from ragu.models.scorer import Scorer
@@ -264,20 +265,10 @@ def _topological_sort(subqueries: List[SubQuery]) -> List[SubQuery]:
 
     :param subqueries: Query-plan nodes keyed by their ``id`` fields.
     :return: Topologically ordered subquery list.
+    :raises ValueError: If the plan is empty, ids are duplicated, or dependencies
+        reference unknown ids or contain a cycle.
     """
-    by_id = {q.id: q for q in subqueries}
-    visited = set()
-    ordered: List[SubQuery] = []
-
-    def visit(q: SubQuery) -> None:
-        if q.id in visited:
-            return
-        for dep in q.depends_on:
-            visit(by_id[dep])
-        visited.add(q.id)
-        ordered.append(q)
-
-    for q in subqueries:
-        visit(q)
-
-    return ordered
+    plan = QueryPlan(subqueries=subqueries)
+    by_id = {subquery.id: subquery for subquery in plan.subqueries}
+    graph = {subquery.id: subquery.depends_on for subquery in plan.subqueries}
+    return [by_id[subquery_id] for subquery_id in TopologicalSorter(graph).static_order()]
