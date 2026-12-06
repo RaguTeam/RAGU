@@ -31,6 +31,10 @@ Abstract interface for chunkers.
 - Purpose: standardizes `split(documents) -> list[Chunk]`.
 - Used by: `KnowledgeGraph` and `InMemoryGraphBuilder`.
 
+`split()` and `__call__()` accept a single string or a `Sequence[str]`, including
+lists and tuples. `a_split()` also accepts `Document` instances and mixed
+sequences of strings and documents. All methods return `list[Chunk]`.
+
 ### SimpleChunker
 
 Sentence-aware fixed-size chunker.

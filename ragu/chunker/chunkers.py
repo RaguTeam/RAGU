@@ -1,10 +1,12 @@
 import nltk
 import numpy as np
 from bisect import bisect_right
+from collections.abc import Sequence
 
-from typing import List, Callable
+from typing import Callable
 from razdel import sentenize
 from tqdm import tqdm
+from typing_extensions import override
 
 from ragu.chunker.base_chunker import BaseChunker
 from ragu.chunker.types import Chunk
@@ -33,11 +35,12 @@ class SimpleChunker(BaseChunker):
         self.max_chunk_size = max_chunk_size
         self.overlap = overlap
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits documents into fixed-size overlapping chunks.
 
-        :param documents: List of input documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of text chunks.
         """
 
@@ -131,13 +134,13 @@ class SemanticTextChunker(BaseChunker):
         self.max_chunk_size = max_chunk_size
 
     @staticmethod
-    def _sentenize(text: str) -> List[str]:
+    def _sentenize(text: str) -> list[str]:
         """
         Splits text into sentences.
         """
         return [chunk.text for chunk in sentenize(text)]
 
-    def _embed(self, texts: List[str]) -> np.ndarray:
+    def _embed(self, texts: list[str]) -> np.ndarray:
         """
         Computes embeddings for a list of sentences.
         """
@@ -160,7 +163,7 @@ class SemanticTextChunker(BaseChunker):
         sims = np.sum(normalized[:-1] * normalized[1:], axis=1)
         return sims
 
-    def _merge_sentences(self, sentences: List[str], similarities: np.ndarray) -> List[str]:
+    def _merge_sentences(self, sentences: list[str], similarities: np.ndarray) -> list[str]:
         """
         Group adjacent sentences within the untruncated token budget.
         """
@@ -184,11 +187,12 @@ class SemanticTextChunker(BaseChunker):
             pending.extend([(split, end), (start, split)])
         return chunks
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits input documents into semantically coherent chunks.
 
-        :param documents: A single document or a list of documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of `Chunk` objects with content and IDs.
         """
         if isinstance(documents, str):
@@ -274,8 +278,8 @@ class SmartSemanticChunker(BaseChunker):
         self,
         reranker_name: str = "BAAI/bge-reranker-v2-m3",
         newline_as_separator: bool = False,
-        sentence_tokenizer: Callable[[str], List[str]] = nltk.sent_tokenize,
-        word_tokenizer: Callable[[str], List[str]] = nltk.wordpunct_tokenize,
+        sentence_tokenizer: Callable[[str], list[str]] = nltk.sent_tokenize,
+        word_tokenizer: Callable[[str], list[str]] = nltk.wordpunct_tokenize,
         device: str = "cuda:0",
         max_chunk_length: int = 250,
         minibatch_size: int = 8,
@@ -314,11 +318,12 @@ class SmartSemanticChunker(BaseChunker):
             verbose=verbose,
         )
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits documents using the SmartChunker model.
 
-        :param documents: A single document or a list of documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of `Chunk` objects with per-document indexing.
         """
         if isinstance(documents, str):

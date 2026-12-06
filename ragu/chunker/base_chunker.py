@@ -1,11 +1,10 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import List
+from typing import cast
 
-from ragu.chunker.types import Chunk, Document
-from typing import List
 from ragu.chunker.types import Chunk
+from ragu.chunker.types import Document
 
 
 class BaseChunker(ABC):
@@ -18,12 +17,12 @@ class BaseChunker(ABC):
         pass
 
     @abstractmethod
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Abstract method for splitting documents into smaller chunks.
         Must be implemented in subclasses.
 
-        :param documents: List of input documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of text chunks.
         """
         pass
@@ -44,7 +43,7 @@ class BaseChunker(ABC):
         if isinstance(documents, Document):
             documents = [documents]
         if all(isinstance(document, str) for document in documents):
-            return self.split(list(documents))
+            return self.split(cast(Sequence[str], documents))
 
         chunks: list[Chunk] = []
         for document in documents:
@@ -57,11 +56,11 @@ class BaseChunker(ABC):
                 chunks.extend(self.split(document))
         return chunks
 
-    def __call__(self, documents: str | List[str]) -> List[Chunk]:
+    def __call__(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
-        Calls the chunker on a given list of documents.
+        Calls the chunker on a given document or sequence of documents.
 
-        :param documents: List of input documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of text chunks.
         """
         return self.split(documents)

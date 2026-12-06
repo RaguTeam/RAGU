@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from inspect import isabstract
 from unittest.mock import AsyncMock, Mock
 
@@ -22,12 +23,11 @@ def test_synchronous_chunkers_remain_concrete(chunker_cls):
 @pytest.mark.parametrize("documents", ["", "First. Second.", [], ["First.", "Second."], ("First.", "Second.")])
 async def test_string_inputs_preserve_synchronous_batch_behavior(documents):
     chunker = SimpleChunker(max_chunk_size=40)
-    expected_input = list(documents) if isinstance(documents, tuple) else documents
-    expected = chunker.split(expected_input)
+    expected = chunker.split(documents)
     chunker.split = Mock(wraps=chunker.split)
 
     assert await chunker.a_split(documents) == expected
-    chunker.split.assert_called_once_with(expected_input)
+    chunker.split.assert_called_once_with(documents)
 
 
 async def test_mixed_sequence_preserves_explicit_document_ids_and_source_order():
@@ -49,7 +49,7 @@ async def test_mixed_sequence_preserves_explicit_document_ids_and_source_order()
 
 class _TypedSyncChunker(BaseChunker):
     @override
-    def split(self, documents: str | list[str]) -> list[Chunk]:
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         texts = [documents] if isinstance(documents, str) else documents
         return [TextChunk(text, 0, "legacy-source", metadata={"section": "Results"}) for text in texts]
 
