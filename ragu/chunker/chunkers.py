@@ -132,21 +132,27 @@ class SemanticTextChunker(BaseChunker):
 
     def _merge_sentences(self, sentences: List[str], similarities: np.ndarray) -> List[str]:
         """
-        Recursively merges semantically similar sentences
-        until chunk length fits within max_chunk_size.
+        Group adjacent sentences within the untruncated token budget.
         """
-        if len(sentences) < 2:
-            return sentences
+        chunks: list[str] = []
+        pending = [(0, len(sentences))]
+        while pending:
+            start, end = pending.pop()
+            if end - start < 2:
+                chunks.extend(sentences[start:end])
+                continue
 
-        n_tokens = len(self.model.tokenize([" ".join(sentences)])["input_ids"])
-        if n_tokens <= self.max_chunk_size:
-            return [" ".join(sentences)]
+            text = " ".join(sentences[start:end])
+            n_tokens = len(self.model.tokenizer.encode(
+                text, add_special_tokens=True, truncation=False,
+            ))
+            if n_tokens <= self.max_chunk_size:
+                chunks.append(text)
+                continue
 
-        min_idx = int(np.argmin(similarities))
-        return (
-            self._merge_sentences(sentences[: min_idx + 1], similarities[:min_idx])
-            + self._merge_sentences(sentences[min_idx + 1:], similarities[min_idx + 1:])
-        )
+            split = start + int(np.argmin(similarities[start:end - 1])) + 1
+            pending.extend([(split, end), (start, split)])
+        return chunks
 
     def split(self, documents: str | List[str]) -> List[Chunk]:
         """
