@@ -127,9 +127,10 @@ asyncio.run(main())
 
 ### MarkdownChunker, RecursiveMarkdownChunker, SemanticMarkdownChunker
 
-Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonkie`; the semantic one also `sentence-transformers`).
+Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonkie` and `markdown-it-py`; the semantic one also `sentence-transformers`).
 
 - Tables, display formulas, code and images are cut out of the text into `TableChunk`, `FormulaChunk`, `CodeChunk` and `ImageChunk`.
+- Inline code remains literal text within its Markdown block; formulas, tables and image examples inside it are not extracted as objects. Unmatched backticks do not shield objects in a following heading, list item or paragraph.
 - The rest is divided into sections by `#` / `##` headings and split by chonkie `RecursiveChunker` or `SemanticChunker` into `TextChunk`.
 - `metadata`: `document_title` and `section`; objects also get `caption` (from `structured_content.json`) and `description`.
 - `to_embed()` returns the text for the embedding model, `to_llm()` the text for the answer context.
@@ -234,6 +235,8 @@ External:
 - `tqdm`
 - `nltk`
 - `numpy`
+- `chonkie`
+- `markdown-it-py`
 - optional `sentence_transformers`
 - optional `smart_chunker`
 
