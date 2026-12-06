@@ -4,6 +4,8 @@ from dataclasses import replace
 from typing import List
 
 from ragu.chunker.types import Chunk, Document
+from typing import List
+from ragu.chunker.types import Chunk
 
 
 class BaseChunker(ABC):

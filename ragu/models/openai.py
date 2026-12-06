@@ -263,7 +263,7 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
                 ),
                 reraise=True,
             )(self._uncached_decide)
-    
+
     @property
     def embed_timeout(self) -> float | None:
         """Backward-compatible alias for the shared request timeout."""
