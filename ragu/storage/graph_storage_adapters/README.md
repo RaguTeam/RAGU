@@ -22,12 +22,45 @@ Graph adapters implement `BaseGraphStorage` for different backends while preserv
 - Persistence: reads and writes GML files.
 - Important parameters: `filename`, `node_cls`, `edge_cls`.
 
+### LadybugGraphStorage
+
+Embedded LadybugDB backend for persistent directed multigraphs without a separate
+database server. Nodes and edges retain the payloads needed to reconstruct the
+configured `node_cls` and `edge_cls`.
+
+- Important parameters: `filename`, `node_cls`, `edge_cls`, `batch_size`
+  (default `5000`) and `max_concurrent_queries` (default `4`).
+- The database uses Ladybug's native format. Use a separate database file rather
+  than an existing NetworkX/GML file.
+- One live adapter may open a given database file in a process. Close its owning
+  index before reopening the file; `await index.close()` releases the database.
+
+Configure the graph backend through `StorageArguments`:
+
+```python
+from pathlib import Path
+
+from ragu import Settings, StorageArguments
+from ragu.storage.graph_storage_adapters import LadybugGraphStorage
+
+storage = StorageArguments(
+    graph_backend_storage=LadybugGraphStorage,
+    graph_storage_kwargs={
+        "filename": str(Path(Settings.storage_folder) / "knowledge_graph.lbdb"),
+        "batch_size": 5000,
+        "max_concurrent_queries": 4,
+    },
+)
+```
+
+Pass `storage` as `KnowledgeGraph(..., storage_settings=storage)`. The index
+supplies the node and edge classes and manages the storage lifecycle callbacks.
+
 ### Neo4jStorage
 
 - Purpose: server-backed graph store for larger graphs and concurrent access.
 - The `neo4j` driver is a regular dependency, installed with the package.
-- Import it by its full path; it is not re-exported from this package, so that
-  the driver stays swappable for a build that strips it out:
+- Import it from this package or by its full module path:
 
   ```python
   from ragu.storage.graph_storage_adapters.neo4j_adapter import Neo4jStorage
@@ -229,6 +262,8 @@ graph = KnowledgeGraph(
 ## Dependencies
 
 - `networkx`
+- `ladybug`
+- `neo4j`
 
 ## Notes / Pitfalls
 

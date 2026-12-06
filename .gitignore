@@ -100,10 +100,9 @@ ipython_config.py
 #Pipfile.lock
 
 # UV
-#   Similar to Pipfile.lock, it is generally recommended to include uv.lock in version control.
-#   This is especially recommended for binary packages to ensure reproducibility, and is more
-#   commonly ignored for libraries.
-#uv.lock
+#   Generate the lock file locally when developing the library.
+uv.lock
+!tools/preprocess/uv.lock
 
 # poetry
 #   Similar to Pipfile.lock, it is generally recommended to include poetry.lock in version control.
@@ -188,3 +187,7 @@ paper*/
 
 # Local LLM/embedding cache
 cache/
+
+# MinerU parsing result
+examples/data/md/result/
+examples/data/md/result_pdf/
