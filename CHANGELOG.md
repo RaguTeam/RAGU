@@ -1,10 +1,61 @@
 # Changelog
 
-## Unreleased
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- [HTTP search service](docs/en/api.md) via the `api` extra: local, naive,
+  global and mix search, retrieval, batches, SSE streaming and Docker deployment.
+- [Markdown chunkers](ragu/chunker/README.md) with `Document` inputs and typed
+  text, table, formula, code and image chunks, including optional LLM descriptions.
+- [Table and formula metanodes](ragu/graph/README.md#table-and-formula-metanodes)
+  linked to nearby text entities and included in local-search context.
+- Persistent document deduplication before chunking and LLM calls.
+- [LadybugGraphStorage](ragu/storage/graph_storage_adapters/README.md#ladybuggraphstorage)
+  as an embedded graph storage backend.
+- [Typed Decisions clients](ragu/models/README.md#questions-and-answers) for
+  TypeSafe/Jev, OpenRouter and OpenAI.
+- [Standalone MinerU preprocessing CLI](tools/preprocess/README.md), with its own
+  environment, lockfile and CPU/GPU server configurations. Requires Python
+  **3.11–3.14** and matching MinerU **4.2.3** client/server versions.
+
+### Changed
+
+- `QueryPlanEngine` synthesizes the final answer from all completed subqueries;
+  streaming emits the final synthesis.
+- **Breaking:** `QueryPlanEngine` responses now expose `QueryPlanRetrieve`
+  instead of the terminal child engine's retrieval. Its `result` is a mapping
+  of subquery IDs to responses; consumers of the previous result shape must
+  adapt. `payload` retains the subquery-ID mapping.
+- **Breaking (behavior):** `CachedAsyncOpenAI.embed_timeout` now also limits chat,
+  streaming and scoring. Chat requests default to **60 seconds** instead of
+  inheriting the SDK timeout. Set `timeout=None` to inherit the SDK timeout.
+- The core supports Python **3.10–3.14** and reads MinerU results without the SDK.
+- Requires `openai>=3.57.0,<4`; the `local` extra now uses Transformers 5.x.
+- Replaced `diskcache` with `diskcache-community` and `SafeDisk`; unsupported
+  legacy cache records are treated as misses.
+
+### Fixed
+
+- Chunk-size enforcement in `SimpleChunker` and `SemanticTextChunker`, including
+  oversized sentences and overlaps. Semantic splitting uses untruncated token
+  counts and cosine similarity, and skips empty input.
+- Markdown object extraction preserves section boundaries and treats inline-code
+  contents literally.
+- Query plans reject empty plans, duplicate IDs, missing dependencies and cycles.
+- OpenAI SDK 3.x imports no longer depend on private logging attributes; failures
+  while saving debug arguments preserve the original exception.
 
 ### Removed
-- Removed the deprecated compact-model extraction adapter and its four prompts.
+
+- **Breaking:** `RaguLmArtifactExtractor` and its four registered prompts.
   Use `ArtifactsExtractorLLM` or `TwoStageArtifactsExtractorLLM` instead.
+
+### Index compatibility
+
+- Existing indexes remain readable without rebuilding. To add table/formula
+  metanodes, re-ingest source documents with a Markdown chunker into a new index.
+  Saved MinerU Markdown/JSON can be reused without repeating conversion.
 
 ## [0.1.0] - 2026-09-08
 
