@@ -37,6 +37,14 @@
 
 ## Introduction to the Knowledge Graph Construction Methodology
 
+### Document preparation
+
+Convert PDFs, images and Office documents before graph construction with the
+standalone [MinerU preprocessing tool](../../tools/preprocess/README.md).
+It has its own Python 3.11+ environment and a locked MinerU version. The RAGU
+package supports Python 3.10+ and does not install MinerU. Its Markdown chunkers
+and `Document.from_mineru(folder)` read the generated files without the SDK.
+
 ### 1. Text Chunking
 
 To make processing more efficient, the input text corpus is divided into small fragments.
@@ -190,6 +198,8 @@ Note: Global search is a **computationally expensive** operation.
 
 ### Chunkers
 
+Markdown chunkers split text at object boundaries to preserve source order. Local image attachments must resolve inside the document folder; paths outside it raise `ValueError`. See the [chunker documentation](../../ragu/chunker/README.md#markdownchunker-recursivemarkdownchunker-semanticmarkdownchunker).
+
 The first step in graph construction is splitting raw text corpora into chunks.
 RAGU implements several chunking strategies and supports user-defined ones.
 
@@ -208,11 +218,10 @@ See details at: [smart_chunker GitHub](https://github.com/bond005/smart_chunker/
 
 ### Graph Extraction Pipeline
 
-RAGU supports three extraction strategies:
+RAGU supports two extraction strategies:
 
 1. Single-step LLM extraction with `ArtifactsExtractorLLM`.
 2. Two-stage LLM extraction with `TwoStageArtifactsExtractorLLM`.
-3. **lightweight fine-tuned model approach** with [RAGU-lm](https://huggingface.co/RaguTeam/RAGU-lm) (only for Russian language)
 
 #### ArtifactsExtractorLLM
 
@@ -250,12 +259,6 @@ To enable response caching for every client without repeating `cache=...`, set `
 
 Single-step extraction and validation are driven by the `artifact_extraction` and `artifact_validation` prompts. Two-stage extraction uses `entity_extraction`, `entity_validation`, `relation_extraction`, and `relation_validation`.
 
-#### RAGU-lm
-
-A lightweight fine-tuned model approach for Russian-language extraction, based on [RAGU-lm](https://huggingface.co/RaguTeam/RAGU-lm) (Qwen-3-0.6B). It recognizes and normalizes named entities, generates entity descriptions, and extracts directed relations between entity pairs.
-
-The full prompt set, a worked example, a comparison table, and usage instructions live in [`ragu_lm.md`](ragu_lm.md).
-
 ---
 
 ### Knowledge Graph
@@ -291,7 +294,7 @@ client = CachedAsyncOpenAI(
 #     api_key="dummy-api-token",
 #     rate_max_simultaneous=20,
 #     rate_max_per_minute=500,
-#     embed_timeout=60.0,
+#     timeout=60.0,
 # )
 
 llm = LLMOpenAI(
@@ -417,6 +420,14 @@ print(result.response)
 
 `QueryPlanEngine` wraps any search engine and decomposes complex questions into dependent subqueries before producing the final answer.
 
+After executing all subqueries, it synthesizes an answer to the **original
+question** from the intermediate answers, including independent branches.
+`stream_query()` streams this final synthesis after the complete plan has run.
+Empty plans, duplicate IDs, unknown dependencies, and cycles raise `ValueError`
+before any subquery executes. The wrapper inherits the child engine's tokenizer
+and context budget. See the [query engine reference](../../ragu/search_engine/README.md#queryplanengine)
+for the combined retrieval container, streaming metadata, and synthesis prompt.
+
 ```python
 from ragu.search_engine import QueryPlanEngine
 
@@ -475,3 +486,33 @@ change to a single instance. Full field reference, custom-message examples, and
 few-shot formatting are in
 [`../../ragu/common/prompts/README.md`](../../ragu/common/prompts/README.md).
 ```
+
+Tables and formulas from Markdown chunkers become ordinary `Entity` nodes with
+`TABLE` / `FORMULA` types. A separate linking stage uses surrounding text and its
+already extracted subgraph; it does not extract entities inside the objects.
+Chunk `to_embed()` supplies dense/sparse vectors and reranking, while `to_llm()`
+supplies extraction and answer context. Local search includes chunks of connected
+object nodes. See [configuration and example](../../ragu/graph/README.md#table-and-formula-metanodes).
+
+Document hashes are checked before invoking the chunker, so repeated ingestion
+skips both chunking and description generation. Completion hashes are persisted
+after the build succeeds and invalidated when their source chunks are deleted.
+Chunk-ID deduplication remains a separate step. See the
+[document registry details](../../ragu/graph/README.md#table-and-formula-metanodes).
+
+The nearby linking stage reuses `RelationsExtractionModel`: endpoint names are
+resolved to known nodes, and relation strength is retained. Relation sources
+contain the object chunk and the supplied neighboring text window; they do not
+represent individual citations selected by the model.
+
+Table and formula linking now use separate `table_relations` and
+`formula_relations` instructions and separate request batches. Jinja2 user
+templates render chunks before and after the object as plain text blocks,
+without JSON serialization.
+Both retain `RelationsExtractionModel`. See the
+[prompt constants and template parameters](../../ragu/common/prompts/README.md#table-and-formula-relation-prompts).
+
+
+### Typed decisions
+
+Typed decisions about one state are available through the `DecisionClient` protocol, implemented by `CachedAsyncOpenAI` (OpenAI) and `TypeSafeClient` (TypeSafe/OpenRouter Jev). Questions can combine predicates, choices and ordered score rubrics. See the [model layer reference](../../ragu/models/README.md#decisions-typed-questions-about-one-state) for the canonical usage example, configuration and error semantics.

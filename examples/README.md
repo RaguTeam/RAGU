@@ -1,73 +1,97 @@
 # RAGU examples
 
-Fifteen notebooks covering graph construction, the search engines, the storage
-adapters, and the LLM primitives underneath. 
+17 notebooks and three Python scripts grouped by topic.
+Shared input documents live in `data/`.
+
+| Directory | Topic |
+|---|---|
+| [graph/](graph/) | Graph construction, configuration, and updates |
+| [search/](search/) | Search engines, query planning, and streaming |
+| [storage/](storage/) | Graph and vector storage adapters |
+| [models/](models/) | LLMs, embedders, rerankers, and prompt customization |
+| [preprocessing/](preprocessing/) | Document conversion and Markdown chunking |
+| [data/](data/) | Shared English and Russian corpora, PDFs, and Office documents |
 
 ## Setup
 
-Most notebooks need an OpenAI-compatible endpoint:
+Install RAGU using the [main installation guide](../README.md#install).
+For notebooks, select a Jupyter kernel from an environment with RAGU installed.
+You can open them from the repository root, `examples/`, or a topic directory:
+examples that use file paths locate the repository root automatically.
+Corpora are read from `examples/data/`; persistent indexes and caches are written
+to `ragu_working_dir/` in the repository root. Some examples use temporary
+directories and remove them when finished.
+
+Most examples need an OpenAI-compatible endpoint:
 
 ```bash
 export OPENAI_API_KEY=...
 export LLM_MODEL_NAME=...
 export EMBEDDER_MODEL_NAME=...
-export OPENAI_BASE_URL=...        # optional, defaults to https://api.openai.com/v1
+export OPENAI_BASE_URL=...  # For example, http://127.0.0.1:8000/v1
 ```
 
-## Notebooks
+Start with [graph configuration](graph/knowledge_graph_settings_example.ipynb)
+or the [search overview](search/search_engines_example.ipynb).
 
-### Start here
+## Graph construction — `graph/`
 
-| notebook | shows | needs |
+| Example | Shows | Needs |
 |---|---|---|
-| [search_engines_example.ipynb](search_engines_example.ipynb) | Local, global and naive search over one graph, and how to swap an engine's prompt | keys |
-| [knowledge_graph_settings_example.ipynb](knowledge_graph_settings_example.ipynb) | Every `KnowledgeGraph` and `BuilderArguments` option, field by field, with the traps | keys (most cells run without) |
-| [incremental_updates_example.ipynb](incremental_updates_example.ipynb) | Editing a graph without rebuilding it: adding, forgetting for retention, and fixing extraction errors | **nothing** |
+| [knowledge_graph_settings_example.ipynb](graph/knowledge_graph_settings_example.ipynb) | `KnowledgeGraph` and `BuilderArguments` options | Keys for graph construction; configuration overview runs without them |
+| [incremental_updates_example.ipynb](graph/incremental_updates_example.ipynb) | Updating and deleting data without rebuilding the graph | No API required |
+| [batch_operations_example.ipynb](graph/batch_operations_example.ipynb) | Batched model calls, retrieval, and graph operations | Keys |
+| [extract_with_llm_and_local_search.py](graph/extract_with_llm_and_local_search.py) | Minimal graph construction and local search workflow | Keys |
 
-### Search
+```bash
+python examples/graph/extract_with_llm_and_local_search.py --lang ru
+```
 
-| notebook | shows | needs |
+## Search — `search/`
+
+| Example | Shows | Needs |
 |---|---|---|
-| [mix_search_example.ipynb](mix_search_example.ipynb) | `MixSearchEngine`: ensembling child contexts vs child answers | keys |
-| [query_plan_example.ipynb](query_plan_example.ipynb) | `QueryPlanEngine`: decomposing multi-hop questions into a subquery DAG | keys |
-| [hybrid_local_search_example.ipynb](hybrid_local_search_example.ipynb) | Dense + BM25 retrieval, when it pays off, and how to tune the built-in stemmer | keys, Qdrant (in-memory by default) |
-| [streaming_example.ipynb](streaming_example.ipynb) | `stream_query` on all five engines and what the stream contract guarantees | keys |
-| [batch_retrieval_benchmark.ipynb](batch_retrieval_benchmark.ipynb) | 50k vectors, 5k queries: why `asyncio.gather` does not help and batching does | **nothing** |
+| [search_engines_example.ipynb](search/search_engines_example.ipynb) | Local, global, and naive search over one graph | Keys |
+| [mix_search_example.ipynb](search/mix_search_example.ipynb) | Combining contexts and answers with `MixSearchEngine` | Keys |
+| [query_plan_example.ipynb](search/query_plan_example.ipynb) | Decomposing a complex question into a subquery graph | Keys |
+| [hybrid_local_search_example.ipynb](search/hybrid_local_search_example.ipynb) | Dense + BM25 retrieval and stemmer configuration | Keys; Qdrant uses in-memory storage by default |
+| [streaming_example.ipynb](search/streaming_example.ipynb) | Streaming answers from search engines | Keys |
+| [batch_retrieval_benchmark.ipynb](search/batch_retrieval_benchmark.ipynb) | Comparing sequential, concurrent, and batched retrieval | No API required |
+| [generate_answer.py](search/generate_answer.py) | Interactive search over a prebuilt index with retrieval logging; `--no-llm`, multiple `--engine` values, and `--query-plan` | Prebuilt index and embedder endpoint; LLM for answer generation |
 
-### Storage
+```bash
+python examples/search/generate_answer.py --help
+```
 
-| notebook | shows | needs |
+CLI paths such as `--index` are relative to the current working directory.
+
+## Storage — `storage/`
+
+| Example | Shows | Needs |
 |---|---|---|
-| [vector_adapters_example.ipynb](vector_adapters_example.ipynb) | NanoVectorDB vs Qdrant, dense and hybrid, at the `Point` / `EmbeddingHit` level | embedder key |
-| [graph_adapters_example.ipynb](graph_adapters_example.ipynb) | The same scenario against NetworkX and Neo4j through one interface | **nothing** (Neo4j cell needs a server) |
-| [neo4j_qdrant_setup_example.ipynb](neo4j_qdrant_setup_example.ipynb) | Moving a whole graph onto Neo4j + Qdrant via `StorageArguments` | keys, both servers |
+| [vector_adapters_example.ipynb](storage/vector_adapters_example.ipynb) | NanoVectorDB and Qdrant: dense and hybrid search | Embedder endpoint |
+| [graph_adapters_example.ipynb](storage/graph_adapters_example.ipynb) | A shared interface for NetworkX and Neo4j | Main section runs without an API; final section needs a Neo4j server |
+| [neo4j_qdrant_setup_example.ipynb](storage/neo4j_qdrant_setup_example.ipynb) | Connecting Neo4j and Qdrant through `StorageArguments` | Keys and both servers |
 
-### LLM layer
+## Models and prompts — `models/`
 
-| notebook | shows | needs |
+| Example | Shows | Needs |
 |---|---|---|
-| [llm_embedder_reranker_example.ipynb](llm_embedder_reranker_example.ipynb) | `LLM`, `Embedder` and `Scorer` directly: structured output, streaming, batching | keys + `RERANKER_MODEL_NAME` |
-| [custom_prompts_example.ipynb](custom_prompts_example.ipynb) | Finding, reading and replacing any prompt in the registry | keys (discovery cells run without) |
-| [llm_as_judge_example.ipynb](llm_as_judge_example.ipynb) | RAGU without a graph — an evaluation harness on the LLM primitives alone | keys |
-| [batch_operations_example.ipynb](batch_operations_example.ipynb) | Why nearly every RAGU API is plural: batched calls, retrieval and graph CRUD | keys |
+| [llm_embedder_reranker_example.ipynb](models/llm_embedder_reranker_example.ipynb) | Direct `LLM`, `Embedder`, and `Scorer` calls, structured output, and streaming | Keys and `RERANKER_MODEL_NAME` |
+| [custom_prompts_example.ipynb](models/custom_prompts_example.ipynb) | Prompt registry and instruction customization | Overview runs without an API; keys for graph construction |
+| [llm_as_judge_example.ipynb](models/llm_as_judge_example.ipynb) | Evaluating answers with a model without building a graph | Keys |
+| [local_embedder_with_short_context.py](models/local_embedder_with_short_context.py) | A local embedder with a short context window | LLM and local embedder endpoints |
 
-## Running without API keys
+```bash
+python examples/models/local_embedder_with_short_context.py --lang ru
+```
 
-`incremental_updates_example` and `batch_retrieval_benchmark` run end to end with no
-credentials at all — both use a local stub embedder: the update methods need no LLM, and the benchmark keeps network
-latency out of the measurement.
-`graph_adapters_example` runs everything except its final Neo4j cell.
-`knowledge_graph_settings_example` and `custom_prompts_example` run their
-explanatory half: every cell up to the one that builds the API client.
+## Document preparation — `preprocessing/`
 
-Notebooks needing a server print the `docker run` command they expect.
+| Example | Shows | Needs |
+|---|---|---|
+| [document_convert2md_example.ipynb](preprocessing/document_convert2md_example.ipynb) | Document conversion in the separate [preprocessing environment](../tools/preprocess/README.md), followed by graph construction | uv and a MinerU 4.2.3 server; keys for graph construction |
+| [markdown_chunking_example.ipynb](preprocessing/markdown_chunking_example.ipynb) | Splitting Markdown into text, tables, formulas, code, and images | Converted documents; local dependencies for the semantic chunker |
 
-## Scripts
-
-Older plain-Python examples covering areas the notebooks do not:
-
-| script | shows |
-|---|---|
-| [extract_with_llm_and_local_search.py](extract_with_llm_and_local_search.py) | Minimal end-to-end build and query |
-| [local_embedder_with_short_context.py](local_embedder_with_short_context.py) | Working with a local embedder that has a small context window |
-| [generate_answer.py](generate_answer.py) | Interactive QA over a pre-built index with per-stage retrieval logging; answers auto-detect the question's language (ru/en, `--language` to override); `--no-llm` runs retrieval-only, two or more `--engine` values switch to `MixSearchEngine`, `--query-plan` adds query decomposition |
+MinerU results are saved to the shared `examples/data/md/result/` directory,
+which is also used by the Markdown chunking example.

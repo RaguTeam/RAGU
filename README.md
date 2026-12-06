@@ -13,7 +13,7 @@
   <a href="https://github.com/AsphodelRem/RAGU/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="RAGU is under the MIT license." alt="RAGU"/>
   </a>
-  <img src="https://img.shields.io/badge/python->=3.10-blue">
+  <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-blue">
 </h4>
 
 <h4 align="center">
@@ -49,17 +49,20 @@ Our huggingface community is [here](https://huggingface.co/RaguTeam/)
 
 - [RAGU components and methodology (EN)](docs/en/ragu_components.md) | [RU](docs/ru/ragu_components.md)
 - [NEREL ontology (EN)](docs/en/ontology.md) | [RU](docs/ru/ontology.md)
-- [RAGU-lm extraction model (EN)](docs/en/ragu_lm.md) | [RU](docs/ru/ragu_lm.md)
+- [HTTP service (EN)](docs/en/api.md) | [RU](docs/ru/api.md)
 
 ### Module documentation
 
+- [Runnable examples by topic](examples/README.md)
 - [Package facade](ragu/README.md)
 - [Chunking](ragu/chunker/README.md)
+- [Document conversion with MinerU](tools/preprocess/README.md) (standalone tool, Python 3.11+)
 - [Common settings, prompts, and utilities](ragu/common/README.md)
 - [Prompt schemas and templates](ragu/common/prompts/README.md)
 - [Graph construction and index](ragu/graph/README.md)
 - [Models, embedders, sparse embedders, and rerankers](ragu/models/README.md)
 - [Search engines](ragu/search_engine/README.md)
+- [HTTP service deployment and internals](ragu/api/README.md)
 - [Storage contracts and adapters](ragu/storage/README.md)
 - [Graph storage adapters](ragu/storage/graph_storage_adapters/README.md)
 - [Vector DB adapters](ragu/storage/vdb_storage_adapters/README.md)
@@ -85,6 +88,14 @@ If you want to use local models (via transformers etc.), run:
 ```bash
 pip install graph_ragu[local]
 ```
+
+To serve a prebuilt graph over HTTP instead of importing RAGU as a library, install
+the `api` extra and run the service:
+```bash
+pip install graph_ragu[api]
+RAGU_API_STORAGE_FOLDER=./ragu_working_dir python -m ragu.api --port 8020
+```
+See [`docs/en/api.md`](docs/en/api.md) ([RU](docs/ru/api.md)) for the API contract.
 
 ---
 
@@ -405,10 +416,6 @@ A baseline pipeline that uses an LLM to extract entities, relations, and their d
 File: `ragu/triplet/two_stage_extractor.py`.
 Extracts entities first, then extracts relations constrained by the entity list. It can separately validate entity and relation outputs. Supports optional in-context learning with few-shot examples.
 
-#### 3. RAGU-lm (Russian language)
-
-A compact model (Qwen-3-0.6B) fine-tuned on the NEREL dataset. Recognizes and normalizes entities, generates descriptions, and extracts relations. Full prompts, a worked example, and an F1 comparison live in [`docs/en/ragu_lm.md`](docs/en/ragu_lm.md) (RU: [`docs/ru/ragu_lm.md`](docs/ru/ragu_lm.md)).
-
 ---
 
 ### Prompt Customization
@@ -440,7 +447,7 @@ formatters) are in [`ragu/common/prompts/README.md`](ragu/common/prompts/README.
 
 ### Contributors
 #### **Main Idea & Inspiration**
-- Ivan Bondarenko — idea, smart_chunker, NER model, ragu-lm
+- Ivan Bondarenko — idea, smart_chunker, NER model
 
 
 #### **Core Development**

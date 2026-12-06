@@ -1,9 +1,12 @@
 import nltk
 import numpy as np
+from bisect import bisect_right
+from collections.abc import Sequence
 
-from typing import List, Callable
+from typing import Callable
 from razdel import sentenize
 from tqdm import tqdm
+from typing_extensions import override
 
 from ragu.chunker.base_chunker import BaseChunker
 from ragu.chunker.types import Chunk
@@ -21,16 +24,23 @@ class SimpleChunker(BaseChunker):
 
         :param max_chunk_size: Maximum chunk size in characters.
         :param overlap: Number of overlapping characters between consecutive chunks.
+        :raises ValueError: If the size is not positive or overlap is outside
+            ``0 <= overlap < max_chunk_size``.
         """
         super().__init__()
+        if not isinstance(max_chunk_size, int) or max_chunk_size <= 0:
+            raise ValueError("max_chunk_size must be a positive integer")
+        if not isinstance(overlap, int) or not 0 <= overlap < max_chunk_size:
+            raise ValueError("overlap must satisfy 0 <= overlap < max_chunk_size")
         self.max_chunk_size = max_chunk_size
         self.overlap = overlap
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits documents into fixed-size overlapping chunks.
 
-        :param documents: List of input documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of text chunks.
         """
 
@@ -39,28 +49,11 @@ class SimpleChunker(BaseChunker):
 
         all_chunks: list[Chunk] = []
         for doc_idx, document in enumerate(tqdm(documents, desc="Splitting documents")):
-            sentences = [chunk.text for chunk in sentenize(document)]
-            current_chunk = ""
-            chunks: list[str] = []
+            sentences = [chunk.text for chunk in sentenize(document) if chunk.text.strip()]
+            chunks = self._split_sentences(sentences)
 
             # TODO: add doc_id from Document class, do not calculate it here
             doc_id = compute_mdhash_id(document)
-
-            for sentence in sentences:
-                if len(current_chunk) + len(sentence) <= self.max_chunk_size:
-                    current_chunk += sentence + " "
-                else:
-                    if current_chunk.strip():
-                        chunks.append(current_chunk.strip())
-                    if chunks and self.overlap > 0:
-                        current_chunk = (
-                            chunks[-1][-self.overlap:] + " " + sentence + " "
-                        )
-                    else:
-                        current_chunk = sentence + " "
-
-            if current_chunk.strip():
-                chunks.append(current_chunk.strip())
 
             for i, text in enumerate(chunks):
                 all_chunks.append(
@@ -68,6 +61,39 @@ class SimpleChunker(BaseChunker):
                 )
 
         return all_chunks
+
+    def _split_sentences(self, sentences: list[str]) -> list[str]:
+        """Prefer sentence and word boundaries while keeping overlap in budget."""
+        text = " ".join(sentences)
+        sentence_ends: list[int] = []
+        offset = 0
+        for sentence in sentences:
+            sentence_ends.append(offset + len(sentence))
+            offset += len(sentence) + 1
+
+        chunks: list[str] = []
+        start = 0
+        while start < len(text):
+            end = min(start + self.max_chunk_size, len(text))
+            if end < len(text):
+                index = bisect_right(sentence_ends, end) - 1
+                minimum_end = start + self.overlap
+                if index >= 0 and sentence_ends[index] > minimum_end:
+                    end = sentence_ends[index]
+                else:
+                    word_end = end
+                    while word_end > minimum_end and not text[word_end].isspace():
+                        word_end -= 1
+                    if word_end > minimum_end:
+                        end = word_end
+            if content := text[start:end].strip():
+                chunks.append(content)
+            if end == len(text):
+                break
+            start = end - self.overlap
+            while start < len(text) and text[start].isspace():
+                start += 1
+        return chunks
 
 
 class SemanticTextChunker(BaseChunker):
@@ -88,8 +114,11 @@ class SemanticTextChunker(BaseChunker):
         :param model_name: Name of the sentence-transformer model.
         :param max_chunk_size: Maximum number of tokens per chunk.
         :param device: Device for model execution.
+        :raises ValueError: If the token budget is not a positive integer.
         """
         super().__init__()
+        if not isinstance(max_chunk_size, int) or max_chunk_size <= 0:
+            raise ValueError("max_chunk_size must be a positive integer")
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as e:
@@ -105,13 +134,13 @@ class SemanticTextChunker(BaseChunker):
         self.max_chunk_size = max_chunk_size
 
     @staticmethod
-    def _sentenize(text: str) -> List[str]:
+    def _sentenize(text: str) -> list[str]:
         """
         Splits text into sentences.
         """
         return [chunk.text for chunk in sentenize(text)]
 
-    def _embed(self, texts: List[str]) -> np.ndarray:
+    def _embed(self, texts: list[str]) -> np.ndarray:
         """
         Computes embeddings for a list of sentences.
         """
@@ -127,32 +156,43 @@ class SemanticTextChunker(BaseChunker):
         """
         if len(embeddings) < 2:
             return np.array([])
-        sims = np.sum(embeddings[:-1] * embeddings[1:], axis=1)
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        normalized = np.divide(
+            embeddings, norms, out=np.zeros_like(embeddings, dtype=float), where=norms != 0,
+        )
+        sims = np.sum(normalized[:-1] * normalized[1:], axis=1)
         return sims
 
-    def _merge_sentences(self, sentences: List[str], similarities: np.ndarray) -> List[str]:
+    def _merge_sentences(self, sentences: list[str], similarities: np.ndarray) -> list[str]:
         """
-        Recursively merges semantically similar sentences
-        until chunk length fits within max_chunk_size.
+        Group adjacent sentences within the untruncated token budget.
         """
-        if len(sentences) < 2:
-            return sentences
+        chunks: list[str] = []
+        pending = [(0, len(sentences))]
+        while pending:
+            start, end = pending.pop()
+            if end - start < 2:
+                chunks.extend(sentences[start:end])
+                continue
 
-        n_tokens = len(self.model.tokenize([" ".join(sentences)])["input_ids"])
-        if n_tokens <= self.max_chunk_size:
-            return [" ".join(sentences)]
+            text = " ".join(sentences[start:end])
+            n_tokens = len(self.model.tokenizer.encode(
+                text, add_special_tokens=True, truncation=False,
+            ))
+            if n_tokens <= self.max_chunk_size:
+                chunks.append(text)
+                continue
 
-        min_idx = int(np.argmin(similarities))
-        return (
-            self._merge_sentences(sentences[: min_idx + 1], similarities[:min_idx])
-            + self._merge_sentences(sentences[min_idx + 1:], similarities[min_idx + 1:])
-        )
+            split = start + int(np.argmin(similarities[start:end - 1])) + 1
+            pending.extend([(split, end), (start, split)])
+        return chunks
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits input documents into semantically coherent chunks.
 
-        :param documents: A single document or a list of documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of `Chunk` objects with content and IDs.
         """
         if isinstance(documents, str):
@@ -161,22 +201,70 @@ class SemanticTextChunker(BaseChunker):
         all_chunks: list[Chunk] = []
 
         for doc_idx, document in enumerate(tqdm(documents, desc="Splitting documents semantically")):
-            sentences = self._sentenize(document)
+            sentences = [sentence for sentence in self._sentenize(document) if sentence.strip()]
             if not sentences:
                 continue
 
             embeddings = self._embed(sentences)
             similarities = self._compute_similarities(embeddings)
             merged_chunks = self._merge_sentences(sentences, similarities)
+            bounded_chunks = [
+                part for text in merged_chunks for part in self._split_long_chunk(text)
+            ]
 
             # TODO: add doc_id from Document class, do not calculate it here
             doc_id = compute_mdhash_id(document)
-            for i, text in enumerate(merged_chunks):
+            for i, text in enumerate(bounded_chunks):
                 all_chunks.append(
                     Chunk(content=text, chunk_order_idx=i, doc_id=doc_id)
                 )
 
         return all_chunks
+
+    def _split_long_chunk(self, text: str) -> list[str]:
+        """Split oversized text at word boundaries, then at Unicode characters."""
+        def token_count(value: str) -> int:
+            return len(self.model.tokenizer.encode(
+                value, add_special_tokens=True, truncation=False,
+            ))
+
+        if token_count(text) <= self.max_chunk_size:
+            return [text]
+
+        chunks: list[str] = []
+        start = 0
+        while start < len(text):
+            while start < len(text) and text[start].isspace():
+                start += 1
+            if start == len(text):
+                break
+            low, high, end = start + 1, len(text), start
+            while low <= high:
+                middle = (low + high) // 2
+                if token_count(text[start:middle].strip()) <= self.max_chunk_size:
+                    end = middle
+                    low = middle + 1
+                else:
+                    high = middle - 1
+            if end == start:
+                # Completing a BPE or WordPiece token can reduce the token count.
+                # Binary search can therefore miss every fitting prefix.
+                for candidate in range(start + 1, len(text) + 1):
+                    if token_count(text[start:candidate].strip()) <= self.max_chunk_size:
+                        end = candidate
+                        break
+                if end == start:
+                    raise ValueError("max_chunk_size cannot fit any text prefix with special tokens")
+
+            if end < len(text):
+                boundary = end
+                while boundary > start and not text[boundary].isspace():
+                    boundary -= 1
+                if boundary > start and token_count(text[start:boundary].strip()) <= self.max_chunk_size:
+                    end = boundary
+            chunks.append(text[start:end].strip())
+            start = end
+        return chunks
 
 
 class SmartSemanticChunker(BaseChunker):
@@ -190,8 +278,8 @@ class SmartSemanticChunker(BaseChunker):
         self,
         reranker_name: str = "BAAI/bge-reranker-v2-m3",
         newline_as_separator: bool = False,
-        sentence_tokenizer: Callable[[str], List[str]] = nltk.sent_tokenize,
-        word_tokenizer: Callable[[str], List[str]] = nltk.wordpunct_tokenize,
+        sentence_tokenizer: Callable[[str], list[str]] = nltk.sent_tokenize,
+        word_tokenizer: Callable[[str], list[str]] = nltk.wordpunct_tokenize,
         device: str = "cuda:0",
         max_chunk_length: int = 250,
         minibatch_size: int = 8,
@@ -230,11 +318,12 @@ class SmartSemanticChunker(BaseChunker):
             verbose=verbose,
         )
 
-    def split(self, documents: str | List[str]) -> List[Chunk]:
+    @override
+    def split(self, documents: str | Sequence[str]) -> list[Chunk]:
         """
         Splits documents using the SmartChunker model.
 
-        :param documents: A single document or a list of documents.
+        :param documents: A single document or a sequence of documents.
         :return: List of `Chunk` objects with per-document indexing.
         """
         if isinstance(documents, str):
