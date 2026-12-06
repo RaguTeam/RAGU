@@ -66,6 +66,9 @@ Sentence-transformer based semantic splitter.
 
 - Purpose: split by sentence boundaries and recursively separate less similar sentence spans.
 - Important parameters: `model_name`, `max_chunk_size`, `device`.
+- The token budget includes special tokens. A sentence that exceeds it is split
+  at word boundaries, falling back to Unicode character boundaries for long words.
+  A budget that cannot fit any text prefix with its special tokens raises `ValueError`.
 - External dependency: `sentence_transformers`.
 
 ```python
