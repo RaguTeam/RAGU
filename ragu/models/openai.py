@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from openai import NOT_GIVEN, AsyncOpenAI, NotGiven, omit
+from openai import Timeout as OpenAITimeout
 from openai.types.chat import (
     ChatCompletion,
     ChatCompletionFunctionToolParam,
@@ -701,10 +702,18 @@ class CachedAsyncOpenAI(ResponseCachingMixin):
             "text_2": text_2,
         }
 
-        timeout = self.timeout if self.timeout is not None else self.client.timeout
-        if hasattr(timeout, 'as_dict'):
-            timeout = httpx.Timeout(**timeout.as_dict())
-        async with httpx.AsyncClient(timeout=timeout) as http_client:
+        source_timeout = self.timeout if self.timeout is not None else self.client.timeout
+        request_timeout: float | httpx.Timeout | None
+        if isinstance(source_timeout, OpenAITimeout):
+            request_timeout = httpx.Timeout(
+                connect=source_timeout.connect,
+                read=source_timeout.read,
+                write=source_timeout.write,
+                pool=source_timeout.pool,
+            )
+        else:
+            request_timeout = source_timeout
+        async with httpx.AsyncClient(timeout=request_timeout) as http_client:
             response = await http_client.post(
                 f"{self.client.base_url!s}score",
                 headers=headers,

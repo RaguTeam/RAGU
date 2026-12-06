@@ -2,10 +2,12 @@
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
 from openai import AsyncOpenAI
+from openai import Timeout as OpenAITimeout
 from pydantic import BaseModel
 
 from ragu import CachedAsyncOpenAI
@@ -96,6 +98,43 @@ async def test_shared_scoring_timeout(monkeypatch, options, expected):
     async with CachedAsyncOpenAI(client=sdk, retry_times_sec=None, **options) as client:
         assert await client.score('m', 'query', ['document']) == [(0, 0.9)]
         assert sdk.timeout.read == 12.0
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize('sdk_timeout', [
+    None,
+    12.0,
+    OpenAITimeout(None),
+    OpenAITimeout(connect=1.0, read=12.0, write=3.0, pool=None),
+])
+@pytest.mark.parametrize('timeout', [None, 3.0])
+async def test_scoring_preserves_real_sdk_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_timeout: float | OpenAITimeout | None,
+    timeout: float | None,
+) -> None:
+    original_client = httpx.AsyncClient
+    requests: list[httpx.Request] = []
+    effective_timeout = timeout if timeout is not None else sdk_timeout
+    expected = (
+        effective_timeout.as_dict()
+        if isinstance(effective_timeout, OpenAITimeout)
+        else dict.fromkeys(('connect', 'read', 'write', 'pool'), effective_timeout)
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.extensions['timeout'] == expected
+        return httpx.Response(200, json={'data': [{'index': 0, 'score': 0.9}]})
+
+    def pool_factory(**kwargs: Any) -> httpx.AsyncClient:
+        return original_client(transport=httpx.MockTransport(handle), **kwargs)
+
+    async with AsyncOpenAI(api_key='key', timeout=sdk_timeout, max_retries=0) as sdk:
+        monkeypatch.setattr('ragu.models.openai.httpx.AsyncClient', pool_factory)
+        async with CachedAsyncOpenAI(client=sdk, timeout=timeout, retry_times_sec=None) as client:
+            assert await client.score('m', 'query', ['document']) == [(0, 0.9)]
+            assert sdk.timeout == sdk_timeout
     assert len(requests) == 1
 
 
