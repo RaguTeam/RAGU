@@ -706,14 +706,14 @@ class LadybugGraphStorage(BaseGraphStorage[NodeT, EdgeT]):
         if not rows_by_key:
             return
 
-        known = await self._existing_node_ids(
+        existing_node_ids = await self._existing_node_ids(
             node_id
             for subject_id, object_id, _ in rows_by_key
             for node_id in (subject_id, object_id)
         )
         rows = [
             row for row in rows_by_key.values()
-            if row["subject_id"] in known and row["object_id"] in known
+            if row["subject_id"] in existing_node_ids and row["object_id"] in existing_node_ids
         ]
 
         if not rows:
@@ -729,14 +729,14 @@ class LadybugGraphStorage(BaseGraphStorage[NodeT, EdgeT]):
             if await self._edge_table_is_empty():
                 fresh, pending = rows, []
             else:
-                known = await self._existing_edge_keys(rows)
+                existing_edge_keys = await self._existing_edge_keys(rows)
                 fresh = [
                     row for row in rows
-                    if (row["subject_id"], row["object_id"], row["id"]) not in known
+                    if (row["subject_id"], row["object_id"], row["id"]) not in existing_edge_keys
                 ]
                 pending = [
                     row for row in rows
-                    if (row["subject_id"], row["object_id"], row["id"]) in known
+                    if (row["subject_id"], row["object_id"], row["id"]) in existing_edge_keys
                 ]
 
         if fresh and not await self._copy_rows(
