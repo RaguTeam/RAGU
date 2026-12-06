@@ -19,7 +19,16 @@
 
 ## Communication Language
 
-Reply to the user in the language they used (English, Russian, or any other). **Code comments must always be in English** regardless. Log messages and user-facing documentation match the user's language.
+Reply to the user in the language they used (English, Russian, or any other).
+
+**Write repository content in English**, regardless of the conversation language.
+This includes all README files, documentation, code comments, docstrings, log
+messages, CLI help, error messages, and other interface text. Do not translate
+these into the user's language just because the conversation uses it.
+
+Explicit translations (such as `docs/ru/`), localized prompts, and non-English
+input or expected output used in examples and tests retain their intended
+language. Keep bilingual documentation synchronized as described below.
 
 ---
 

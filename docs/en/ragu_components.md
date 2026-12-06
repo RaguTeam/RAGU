@@ -37,6 +37,14 @@
 
 ## Introduction to the Knowledge Graph Construction Methodology
 
+### Document preparation
+
+Convert PDFs, images and Office documents before graph construction with the
+standalone [MinerU preprocessing tool](../../tools/preprocess/README.md).
+It has its own Python 3.11+ environment and a locked MinerU version. The RAGU
+package supports Python 3.10+ and does not install MinerU. Its Markdown chunkers
+and `Document.from_mineru(folder)` read the generated files without the SDK.
+
 ### 1. Text Chunking
 
 To make processing more efficient, the input text corpus is divided into small fragments.

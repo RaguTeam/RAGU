@@ -138,8 +138,9 @@ Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonk
 - `split()` writes a placeholder `description`; `await a_split()` with `llm=` generates it with the model (images are sent as pictures).
 - Local images attached during `a_split()` must resolve inside the document folder, including symlink targets; paths outside it raise `ValueError`. Missing images use a text-only request.
 - `Document.from_mineru(folder)` loads `markdown.md` and `structured_content.json`.
+  Generate these files with the standalone [preprocessing tool](../../tools/preprocess/README.md);
 
-Example: [`examples/markdown_chunking_example.ipynb`](../../examples/markdown_chunking_example.ipynb).
+Example: [`examples/preprocessing/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
 
 ## Data Flow
 

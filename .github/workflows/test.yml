@@ -12,7 +12,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python-version: ['3.11', '3.12']
+        python-version: ['3.10', '3.11', '3.12']
 
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,24 @@ jobs:
       - name: Run tests
         run: |
           pytest tests/
+
+  preprocess:
+    name: Preprocessing tool
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/preprocess
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        run: pip install uv
+      - name: Install standalone tool dependencies
+        run: uv sync --locked --extra test
+      - name: Run preprocessing tests
+        run: uv run --locked --extra test pytest
 
   # Storage backends that need a server are exercised here. Without this job the
   # Neo4j adapter has no automated coverage at all: its tests skip themselves
@@ -99,7 +117,7 @@ jobs:
 
   mirror:
     name: Mirror to GitVerse
-    needs: [test, neo4j-integration]
+    needs: [test, preprocess, neo4j-integration]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 

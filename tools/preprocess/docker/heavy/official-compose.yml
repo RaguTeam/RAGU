@@ -3,24 +3,21 @@ name: MinerU
 
 services:
   mineru-openai-server:
-    image: mineru:4.0
+    image: mineru:4.2.3
     container_name: mineru-openai-server
     restart: always
     ports:
       - 30000:30000
     environment:
       MINERU_MODEL_SOURCE: local
-    entrypoint: ["vllm", "serve"]
+    entrypoint: ["mineru-kit"]
     command:
-      - /root/.mineru/models/MinerU2.5-Pro-2605-1.2B
-      - --served-model-name=mineru
-      - --host=0.0.0.0
-      - --port=30000
-      - --max-model-len=4096
-      - --gpu-memory-utilization=0.17
-      - --max-num-seqs=32
-      - --max-cudagraph-capture-size=32
-      - --logits-processor=mineru_vl_utils:MinerULogitsProcessor
+      - vlm-server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+      # --gpu-memory-utilization 0.5  # If encountering VRAM shortage, reduce the KV cache size by this parameter; if VRAM issues persist, try lowering it further to `0.4` or below.
     ulimits:
       memlock: -1
       stack: 67108864
@@ -35,7 +32,7 @@ services:
               device_ids: ["0"]  # Modify for multiple GPUs: ["0", "1"]
               capabilities: [gpu]
   mineru-api:
-    image: mineru:4.0
+    image: mineru:4.2.3
     container_name: mineru-api
     restart: always
     ports:
@@ -50,7 +47,7 @@ services:
       - --port
       - "8000"
       - --vlm-server-url
-      - http://mineru-openai-server:30000/v1/
+      - http://mineru-openai-server:30000/v1
     ulimits:
       memlock: -1
       stack: 67108864
@@ -66,7 +63,7 @@ services:
               capabilities: [gpu]
 
   mineru-webui:
-    image: mineru:4.0
+    image: mineru:4.2.3
     container_name: mineru-webui
     restart: always
     ports:

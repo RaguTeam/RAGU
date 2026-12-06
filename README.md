@@ -13,7 +13,7 @@
   <a href="https://github.com/AsphodelRem/RAGU/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="RAGU is under the MIT license." alt="RAGU"/>
   </a>
-  <img src="https://img.shields.io/badge/python-3.11%E2%80%933.14-blue">
+  <img src="https://img.shields.io/badge/python-3.10%E2%80%933.14-blue">
 </h4>
 
 <h4 align="center">
@@ -53,8 +53,10 @@ Our huggingface community is [here](https://huggingface.co/RaguTeam/)
 
 ### Module documentation
 
+- [Runnable examples by topic](examples/README.md)
 - [Package facade](ragu/README.md)
 - [Chunking](ragu/chunker/README.md)
+- [Document conversion with MinerU](tools/preprocess/README.md) (standalone tool, Python 3.11+)
 - [Common settings, prompts, and utilities](ragu/common/README.md)
 - [Prompt schemas and templates](ragu/common/prompts/README.md)
 - [Graph construction and index](ragu/graph/README.md)
