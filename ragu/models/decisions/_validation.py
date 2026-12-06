@@ -1,6 +1,7 @@
 """Assemble public decision results from validated answers."""
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 from ragu.models.decisions._schemas import (
     _Choice,
@@ -44,26 +45,29 @@ def _build_result(
     parsed = {}
     for question in questions:
         answer = answers[question.name]
-        fields = (
+        fields: dict[str, Any] = (
             {'details': answer.model_extra or None}
             if isinstance(answer, _Refusal)
             else answer.model_dump(exclude={'type'})
         )
-        if isinstance(answer, (_Choice, _Score)):
-            assert isinstance(question, (ChoiceQuestion, ScoreQuestion))
-            keys = (
-                [option.value for option in question.choices]
-                if isinstance(question, ChoiceQuestion)
-                else list(range(len(question.levels)))
-            )
+        if isinstance(answer, _Choice):
+            assert isinstance(question, ChoiceQuestion)
+            choice_keys = [option.value for option in question.choices]
             field = f'{provider} answers[{question.name!r}]'
-            if isinstance(answer, _Choice) and answer.choice not in keys:
+            if answer.choice not in choice_keys:
                 raise ValueError(f'{field}.choice: unknown value')
-            if isinstance(answer, _Score) and answer.score > keys[-1]:
-                raise ValueError(f'{field}.score: expected number in [0, {keys[-1]}]')
-            if set(answer.probabilities) != set(keys):
+            if set(answer.probabilities) != set(choice_keys):
                 raise ValueError(f'{field}.probabilities: expected all and only requested values')
-            fields['probabilities'] = {key: answer.probabilities[key] for key in keys}
+            fields['probabilities'] = {key: answer.probabilities[key] for key in choice_keys}
+        elif isinstance(answer, _Score):
+            assert isinstance(question, ScoreQuestion)
+            score_keys = list(range(len(question.levels)))
+            field = f'{provider} answers[{question.name!r}]'
+            if answer.score > score_keys[-1]:
+                raise ValueError(f'{field}.score: expected number in [0, {score_keys[-1]}]')
+            if set(answer.probabilities) != set(score_keys):
+                raise ValueError(f'{field}.probabilities: expected all and only requested values')
+            fields['probabilities'] = {key: answer.probabilities[key] for key in score_keys}
         parsed[question.name] = answer_classes[answer.type](**fields)
 
     return DecisionResult(

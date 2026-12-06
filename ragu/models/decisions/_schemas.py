@@ -35,6 +35,7 @@ _Text = Annotated[str, StringConstraints(min_length=1, pattern=r'\S')]
 _Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 _PositiveFloat = Annotated[float, Field(gt=0)]
 _PositiveInt = Annotated[int, Field(gt=0)]
+_ScoreKey = Annotated[str, StringConstraints(pattern=r'^(0|[1-9][0-9]*)$')]
 _ValueT = TypeVar('_ValueT', str, int)
 
 
@@ -86,6 +87,7 @@ class _ChoiceQuestion(_Question):
     @field_validator('choices')
     @classmethod
     def _choices(cls, value: Sequence[_Option], info: ValidationInfo) -> Sequence[_Option]:
+        assert isinstance(info.context, dict)
         if info.context['protocol'] == 'openai' and not 2 <= len(value) <= 255:
             raise ValueError('OpenAI accepts 2–255 choices')
         if len({option.value for option in value}) != len(value):
@@ -137,6 +139,7 @@ class _Request(_Model):
     @field_validator('questions')
     @classmethod
     def _questions(cls, value: Sequence[_Question], info: ValidationInfo) -> Sequence[_Question]:
+        assert isinstance(info.context, dict)
         if info.context['protocol'] == 'openai' and len(value) > 400:
             raise ValueError('OpenAI accepts 1–400 questions')
         if len({question.name for question in value}) != len(value):
@@ -157,12 +160,14 @@ class _ProbabilityEntry(_Model, Generic[_ValueT]):
 
 _CHOICE_ENTRIES = TypeAdapter(list[_ProbabilityEntry[str]])
 _SCORE_ENTRIES = TypeAdapter(list[_ProbabilityEntry[int]])
-_JEV_SCORES = TypeAdapter(dict[
-    Annotated[str, StringConstraints(pattern=r'^(0|[1-9][0-9]*)$')], _Probability,
-], config=ConfigDict(strict=True, allow_inf_nan=False))
+_JEV_SCORES = TypeAdapter(
+    dict[_ScoreKey, _Probability], config=ConfigDict(strict=True, allow_inf_nan=False),
+)
 
 
-def _entries(raw: Any, adapter: TypeAdapter) -> dict:
+def _entries(
+    raw: Any, adapter: TypeAdapter[list[_ProbabilityEntry[_ValueT]]],
+) -> dict[_ValueT, float]:
     entries = adapter.validate_python(raw, strict=True)
     result = {entry.value: entry.probability for entry in entries}
     if len(result) != len(entries):
@@ -189,6 +194,7 @@ class _Choice(_Model):
     @field_validator('probabilities', mode='before')
     @classmethod
     def _probabilities(cls, value: Any, info: ValidationInfo) -> Any:
+        assert isinstance(info.context, dict)
         return _entries(value, _CHOICE_ENTRIES) if info.context['protocol'] == 'openai' else value
 
 
@@ -200,7 +206,8 @@ class _Score(_Model):
 
     @field_validator('probabilities', mode='before')
     @classmethod
-    def _probabilities(cls, value: Any, info: ValidationInfo) -> dict:
+    def _probabilities(cls, value: Any, info: ValidationInfo) -> dict[int, float]:
+        assert isinstance(info.context, dict)
         if info.context['protocol'] == 'openai':
             return _entries(value, _SCORE_ENTRIES)
         return {int(k): v for k, v in _JEV_SCORES.validate_python(value).items()}
@@ -230,6 +237,7 @@ class _Metadata(_Model):
         # discriminator is diagnosed as a type mismatch rather than missing data.
         if not isinstance(value, dict):
             return value
+        assert isinstance(info.context, dict)
         for name, answer in value.items():
             if isinstance(name, str) and isinstance(answer, dict):
                 expected = info.context['answer_types'].get(name)

@@ -5,7 +5,7 @@ import json
 import math
 import time
 from collections.abc import MutableMapping, Sequence
-from contextlib import AsyncExitStack
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from copy import deepcopy
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -99,7 +99,7 @@ class TypeSafeClient(ResponseCachingMixin):
         self._closed = False
         self.http_client = http_client if http_client is not None else httpx.AsyncClient()
 
-        self._rate_limit_contexts = []
+        self._rate_limit_contexts: list[AbstractAsyncContextManager[Any]] = []
         if rate_max_per_minute:
             self._rate_limit_contexts.append(AsyncLimiter(rate_max_per_minute, time_period=60))
         if rate_max_simultaneous:
