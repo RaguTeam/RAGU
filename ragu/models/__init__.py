@@ -4,6 +4,7 @@ from ragu.models.openai import CachedAsyncOpenAI
 from ragu.models.scorer import Scorer, ScorerOpenAI
 from ragu.models.caching import ResponseCachingMixin
 from ragu.models.typesafe import TypeSafeClient
+from ragu.models.decisions.vllm import VLLMDecisionClient
 from ragu.models.decisions import (
     ChoiceAnswer,
     ChoiceOption,
@@ -31,6 +32,7 @@ __all__ = [
     'ScorerOpenAI',
     'ResponseCachingMixin',
     'TypeSafeClient',
+    'VLLMDecisionClient',
     'ChoiceAnswer',
     'ChoiceOption',
     'ChoiceQuestion',

@@ -239,9 +239,9 @@ Used by:
 ## Decisions: typed questions about one state
 
 `DecisionClient` is a structural `Protocol` with one async operation:
-`decide(model_name, *, state, questions) -> DecisionResult`. Both
-`CachedAsyncOpenAI` and `TypeSafeClient` implement it. Select and configure the
-transport in application assembly; one instance accepts multiple model names.
+`decide(model_name, *, state, questions) -> DecisionResult`.
+`CachedAsyncOpenAI`, `TypeSafeClient`, and `VLLMDecisionClient` implement it.
+Select and configure the transport in application assembly.
 This API evaluates one state. It does not implement the RAGU `Scorer` interface.
 
 ```python
@@ -325,6 +325,28 @@ The result also exposes `requested_model`, `resolved_model`, `provider` (only
 when supplied by the service), `id`, `usage`, and `cache_hit`. Missing metadata
 is `None`. `usage` preserves the provider's token counts, cost and additional
 usage fields as a dictionary. Cached usage describes the original call.
+
+### VLLMDecisionClient
+
+`VLLMDecisionClient` evaluates one `PredicateQuestion` about a nonempty text
+state per call through a vLLM OpenAI-compatible chat-completions endpoint.
+Serialize structured state to text, for example as JSON. The server must
+provide targeted raw log probabilities for the two requested token IDs. The
+adapter disables model thinking through the chat template, requests one answer
+token, and normalizes its `Yes` and `No` log probabilities into a
+`PredicateAnswer`. For native Decisions endpoints, use `CachedAsyncOpenAI` or
+`TypeSafeClient`.
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `client` | Required | Configured `AsyncOpenAI` client for the vLLM endpoint. |
+| `yes_token_id` | Required | Token ID for `Yes` at the first assistant answer position in the served model's chat template. |
+| `no_token_id` | Required | Token ID for `No` at the same position. |
+| `max_concurrent` | `32` | Maximum number of concurrent requests. |
+
+Use token IDs from the served model's tokenizer and chat template. Confirm each
+label occupies one token at the answer position. The calling application owns
+the lifecycle of the injected `AsyncOpenAI` client. [Global search example](../search_engine/README.md#decisionglobalsearchengine)
 
 ### TypeSafeClient configuration and lifecycle
 

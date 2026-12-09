@@ -199,7 +199,7 @@ asyncio.run(knowledge_graph.build_from_docs(docs))
 
 ### Example of querying
 
-RAGU ships four retrieval strategies plus a query-planning wrapper. Each engine
+RAGU ships several retrieval strategies plus a query-planning wrapper. Each engine
 exposes `a_search()` (retrieval only) and `a_query()` (retrieval + LLM answer);
 sync wrappers `search()` / `query()` are also available. For the conceptual
 workflow of each strategy see [`docs/en/ragu_components.md`](docs/en/ragu_components.md);
@@ -228,6 +228,8 @@ global_search = GlobalSearchEngine(llm=llm, knowledge_graph=knowledge_graph)
 global_answer = await global_search.a_query("Your broad query here")
 print(global_answer.response)
 ```
+
+`DecisionGlobalSearchEngine` narrows the reports used for synthesis with an embedding shortlist and binary relevance scoring. [Configuration and usage](ragu/search_engine/README.md#decisionglobalsearchengine)
 
 #### Naive search (vector RAG)
 

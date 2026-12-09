@@ -19,7 +19,7 @@ from ragu.common.env import Env
 from ragu.common.global_parameters import Settings
 
 # Model clients
-from ragu.models import CachedAsyncOpenAI, EmbedderOpenAI, LLMOpenAI
+from ragu.models import CachedAsyncOpenAI, EmbedderOpenAI, LLMOpenAI, VLLMDecisionClient
 from ragu.models.typesafe import TypeSafeClient
 from ragu.models.decisions import (
     ChoiceAnswer, ChoiceOption, ChoiceQuestion, DecisionAnswer, DecisionClient,
@@ -30,6 +30,8 @@ from ragu.models.decisions import (
 
 # Search engines
 from ragu.search_engine import (
+    DecisionGlobalSearchEngine,
+    DecisionGlobalSearchParams,
     LocalSearchEngine,
     GlobalSearchEngine,
     MixSearchEngine,
@@ -48,6 +50,9 @@ from ragu.triplet import (
 
 
 __all__ = [
+    "DecisionGlobalSearchEngine",
+    "DecisionGlobalSearchParams",
+    "VLLMDecisionClient",
     'TypeSafeClient', 'ChoiceAnswer', 'ChoiceOption', 'ChoiceQuestion', 'DecisionAnswer',
     'DecisionClient', 'DecisionQuestion', 'DecisionResult', 'DecisionState',
     'PredicateAnswer', 'PredicateQuestion', 'RefusalAnswer', 'ScoreAnswer', 'ScoreLevel', 'ScoreQuestion',

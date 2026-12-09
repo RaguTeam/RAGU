@@ -115,8 +115,9 @@ through `RaguGenerativeModule`.
 | `community_report` | `CommunityReportModel` | `CommunitySummarizer` |
 | `entity_summarizer` | `EntityDescriptionModel` | `EntitySummarizer` |
 | `relation_summarizer` | `RelationDescriptionModel` | `RelationSummarizer` |
-| `global_search_context` | `GlobalSearchContextModel` | `GlobalSearchEngine` |
-| `global_search` | `str` | `GlobalSearchEngine` |
+| `decision_global_search_relevance` | `str` | `DecisionGlobalSearchEngine` (instructions for the `relevant` predicate) |
+| `global_search_context` | `GlobalSearchContextModel` | `GlobalSearchEngine`, `DecisionGlobalSearchEngine` |
+| `global_search` | `str` | `GlobalSearchEngine`, `DecisionGlobalSearchEngine` |
 | `local_search` | `str` | `LocalSearchEngine` |
 | `naive_search` | `str` | `NaiveSearchEngine` |
 | `mix_search` | `str` | `MixSearchEngine` |

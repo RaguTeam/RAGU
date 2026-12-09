@@ -13,6 +13,7 @@
 
    1. [Local Search](#local-search)
    2. [Global Search](#global-search)
+   3. [Decision-filtered Global Search](#decision-filtered-global-search)
 4. [RAGU Components](#ragu-components)
 
    1. [Chunkers](#chunkers)
@@ -191,6 +192,10 @@ Global search operates at the **community level**:
 
 Meta-answer generation is controlled by `global_search_context`, and final synthesis by `global_search`.
 Note: Global search is a **computationally expensive** operation.
+
+### Decision-filtered Global Search
+
+`DecisionGlobalSearchEngine` uses cosine similarity between the query and community summary embeddings to shortlist candidate reports. A binary relevance decision ranks those candidates. Selected positive matches proceed to the same meta-answer and final synthesis stages as global search. [Configuration and usage](../../ragu/search_engine/README.md#decisionglobalsearchengine)
 
 ---
 

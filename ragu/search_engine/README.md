@@ -156,6 +156,69 @@ engine = GlobalSearchEngine(llm=llm, knowledge_graph=graph)
 print(engine.language)
 ```
 
+### DecisionGlobalSearchEngine
+
+This engine uses existing community summaries from a built `KnowledgeGraph`.
+It ranks reports by cosine similarity to the embedded query and asks a
+[`DecisionClient`](../models/README.md#decisions-typed-questions-about-one-state)
+to score each shortlisted query–report pair with a binary `relevant`
+predicate. Reports with a relevance probability above the threshold advance
+in descending probability order. Refused decisions are excluded. The engine
+then generates meta-answers with `global_search_context`, ranks those with
+positive ratings, and synthesizes the final answer with `global_search`. A
+query with no retained meta-answers reaches synthesis with an empty context.
+
+Pass `DecisionGlobalSearchParams` to configure the shortlist, relevance cutoff,
+and number of reports used for meta-answers.
+
+| Parameter | Default | Meaning |
+|---|---:|---|
+| `min_cluster_size` | `1` | Minimum number of entities in a community, using the same filter as `GlobalSearchEngine`. |
+| `candidate_top_k` | `64` | Positive integer limit on reports sent for a relevance decision. `None` evaluates every eligible report. |
+| `partial_answer_top_k` | `16` | Positive integer limit on reports sent for meta-answer generation. `None` uses every report above the threshold. |
+| `relevance_threshold` | `0.5` | Value in `[0.5, 1.0]`. A report passes when its relevance probability is strictly greater than this value. |
+
+Cosine ranking runs when a configured `candidate_top_k` is smaller than the
+eligible report count.
+The engine caches report embeddings in memory and refreshes them as stored
+reports change. The `community_candidates` retrieval metric records each
+candidate's ID, cosine similarity when calculated, relevance probability when
+available, and whether it was selected for meta-answer generation.
+`insight_community_ids` is aligned with the retained insights.
+
+Use the configured `llm` and `embedder` with a graph that already contains
+community reports. This async example uses a vLLM chat-completions endpoint for
+the binary relevance decisions. Set the token IDs to the served model's `Yes`
+and `No` tokens at the first assistant answer position. [Adapter requirements and other backends](../models/README.md#vllmdecisionclient)
+
+```python
+import os
+
+from openai import AsyncOpenAI
+
+from ragu import DecisionGlobalSearchEngine, DecisionGlobalSearchParams, VLLMDecisionClient
+
+async with AsyncOpenAI(
+    base_url=os.environ["RAGU_DECISION_BASE_URL"],
+    api_key=os.environ["RAGU_DECISION_API_KEY"],
+) as backend:
+    decisions = VLLMDecisionClient(
+        client=backend,
+        yes_token_id=int(os.environ["RAGU_DECISION_YES_TOKEN_ID"]),
+        no_token_id=int(os.environ["RAGU_DECISION_NO_TOKEN_ID"]),
+    )
+    engine = DecisionGlobalSearchEngine(
+        llm=llm,
+        knowledge_graph=knowledge_graph,
+        embedder=embedder,
+        decision_client=decisions,
+        decision_model_name=os.environ["RAGU_DECISION_MODEL"],
+    )
+    params = DecisionGlobalSearchParams(candidate_top_k=32, partial_answer_top_k=8)
+    result = await engine.query("Which themes recur across the documents?", params)
+    print(result.response)
+```
+
 ### MixSearchEngine
 
 Ensemble engine.
@@ -417,8 +480,8 @@ External:
 
 ## Notes / Pitfalls
 
-- `GlobalSearchEngine` needs community summaries; build with `make_community_summary=True` or call `reindex_community()`.
+- Both global search engines need community summaries. Build with `make_community_summary=True` or call `reindex_community()`.
 - `LocalSearchEngine` starts from entity vector search, so it needs entity vectors, not just chunk vectors.
 - `NaiveSearchEngine` works with `build_only_vector_context=True`.
 - `MixSearchEngine` requires at least one child engine.
-- `search()` is useful for debugging retrieval before involving the LLM.
+- Use `search()` to inspect retrieved context before generating a final answer.

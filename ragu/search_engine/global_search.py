@@ -151,6 +151,10 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
         :param min_cluster_size: Minimum number of entities a community must contain.
         :return: Summaries of the communities that passed the size filter.
         """
+        return [summary for _, summary in await self._get_community_reports(min_cluster_size)]
+
+    async def _get_community_reports(self, min_cluster_size: int) -> list[tuple[str, str]]:
+        """Return ordered report IDs and texts after the community-size filter."""
         summary_storage = self.knowledge_graph.index.community_summary_kv_storage
         community_ids = await summary_storage.all_keys()
         summaries = await summary_storage.get_by_ids(community_ids)
@@ -161,7 +165,7 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
             if summary is not None
         ]
         if min_cluster_size <= 1 or not kept:
-            return [summary for _, summary in kept]
+            return kept
 
         rows = await self.knowledge_graph.index.community_kv_storage.get_by_ids(
             [community_id for community_id, _ in kept]
@@ -186,7 +190,7 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
                 min_cluster_size,
             )
 
-        return [summary for _, summary in filtered]
+        return filtered
 
     async def get_meta_responses(
         self,
@@ -203,8 +207,6 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
         if not queries or not context:
             return [[] for _ in queries]
 
-        instruction: RAGUInstruction = self.get_prompt("global_search_context")
-
         expanded_queries: List[str] = []
         expanded_context: List[str] = []
         for query in queries:
@@ -212,14 +214,29 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
                 expanded_queries.append(query)
                 expanded_context.append(community)
 
+        answers = await self._batch_meta_responses(expanded_queries, expanded_context)
+        community_count = len(context)
+        return [
+            [answer for answer in answers[i * community_count:(i + 1) * community_count] if answer is not None]
+            for i in range(len(queries))
+        ]
+
+    async def _batch_meta_responses(
+        self, queries: list[str], contexts: list[str],
+    ) -> list[GlobalSearchContextModel | None]:
+        """Generate one partial answer per aligned query and report pair."""
+        if not queries:
+            return []
+
+        instruction = self.get_prompt("global_search_context")
         rendered_list: List[ChatMessages] = render(
             instruction.messages,
-            query=expanded_queries,
-            context=expanded_context,
+            query=queries,
+            context=contexts,
             language=self.language,
         )
 
-        answers = await self.llm.batch_chat_completion(
+        return await self.llm.batch_chat_completion(
             [rendered.to_openai() for rendered in rendered_list],
             output_schema=require_prompt_schema(
                 instruction, "global_search_context", GlobalSearchContextModel
@@ -227,12 +244,6 @@ class GlobalSearchEngine(BaseEngine[GlobalSearchParams, GlobalSearchRetrieve]):
             continue_on_error=True,
             desc="GlobalSearch batch meta-eval",
         )
-
-        community_count = len(context)
-        return [
-            [answer for answer in answers[i * community_count:(i + 1) * community_count] if answer is not None]
-            for i in range(len(queries))
-        ]
 
     @override
     async def batch_query(

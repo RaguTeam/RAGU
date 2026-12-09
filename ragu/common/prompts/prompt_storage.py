@@ -27,6 +27,7 @@ from ragu.common.prompts.default_templates import (
     DEFAULT_RESPONSE_ONLY_PROMPT,
     DEFAULT_MIX_SEARCH_PROMPT,
     DEFAULT_MIX_SEARCH_CONTEXT_PROMPT,
+    DEFAULT_DECISION_GLOBAL_SEARCH_RELEVANCE_PROMPT,
     DEFAULT_GLOBAL_SEARCH_CONTEXT_PROMPT,
     DEFAULT_GLOBAL_SEARCH_PROMPT,
     DEFAULT_CLUSTER_SUMMARIZER_PROMPT,
@@ -152,6 +153,13 @@ DEFAULT_PROMPT_TEMPLATES: dict[str, RAGUInstruction] = {
         ),
         pydantic_model=RelationDescriptionModel,
         description="Prompt for summarizing relationship descriptions.",
+    ),
+
+    "decision_global_search_relevance": RAGUInstruction(
+        messages=ChatMessages.from_messages(
+            [UserMessage(content=DEFAULT_DECISION_GLOBAL_SEARCH_RELEVANCE_PROMPT)]
+        ),
+        description="Predicate instructions for judging a community report's relevance to a query.",
     ),
 
     "global_search_context": RAGUInstruction(
