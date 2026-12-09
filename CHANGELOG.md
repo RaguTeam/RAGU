@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `ragu.decision`: `DecisionModel`, a single-token decision model on top of any
+  `LLM`. `a_decide` picks one of 2–20 options, `a_score_pointwise` asks a `Y`/`N`
+  relevance question per candidate, `a_score_listwise` ranks up to 19 candidates
+  by letter in one request. Probabilities come from the first token's
+  `top_logprobs`; `constraint` restricts the output token with `logit_bias`
+  (OpenAI) or `allowed_token_ids` (vLLM). `skip_failed_requests` scores a
+  candidate whose request failed as rejected instead of failing the selection.
+  Prompts `decision_choice`, `decision_pointwise` and `decision_listwise` are in
+  the default prompt registry.
+- `JevDecisionModel` adapts the typed `DecisionClient` for pointwise search.
+- `CachedAsyncOpenAI.option_probabilities` (and `LLM.option_probabilities`,
+  forwarded by `LLMOpenAI`): one-token completion that returns the probability
+  mass of each given option, through the same cache, retries and rate limits.
+  The OpenAI mock server returns `logprobs`.
+- `DecisionSearchEngine` (`ragu.search_engine.decision_search`): graph search in
+  which a decision model chooses the context. `decision_model` is mandatory.
+  `DecisionParams` holds pool, threshold and floor options; `select_hops` walks
+  further hops from the relations the decision model kept,
+  `select_keep_seed_context` appends them to the full seed context instead of
+  replacing it. `policy` is `threshold`, `one_round` or `best_first`; the last
+  expands the most probable relations until a budget runs out and can search by
+  a generated subquestion (`next_query="subquestion"`). Metrics: `selection`,
+  `selection_hops`, `decision_usage` and per-stage `timing`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

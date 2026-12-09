@@ -117,7 +117,7 @@ through `RaguGenerativeModule`.
 | `relation_summarizer` | `RelationDescriptionModel` | `RelationSummarizer` |
 | `global_search_context` | `GlobalSearchContextModel` | `GlobalSearchEngine` |
 | `global_search` | `str` | `GlobalSearchEngine` |
-| `local_search` | `str` | `LocalSearchEngine` |
+| `local_search` | `str` | `LocalSearchEngine`, `DecisionSearchEngine` |
 | `naive_search` | `str` | `NaiveSearchEngine` |
 | `mix_search` | `str` | `MixSearchEngine` |
 | `mix_search_context` | `str` | `MixSearchEngine` |
@@ -125,6 +125,10 @@ through `RaguGenerativeModule`.
 | `query_decomposition` | `QueryPlan` | `QueryPlanEngine` |
 | `query_rewrite` | `RewriteQuery` | `QueryPlanEngine` |
 | `query_plan_synthesis` | `str` | `QueryPlanEngine` |
+| `decision_next_query` | `str` | `DecisionSearchEngine` |
+| `decision_choice` | `str` | `DecisionModel.a_decide` |
+| `decision_pointwise` | `str` | `DecisionModel.a_score_pointwise` |
+| `decision_listwise` | `str` | `DecisionModel.a_score_listwise` |
 | `object_description` | `str` | Markdown chunkers |
 | `table_relations` | `RelationsExtractionModel` | `NearbyRelationExtractor` (tables) |
 | `formula_relations` | `RelationsExtractionModel` | `NearbyRelationExtractor` (formulas) |
