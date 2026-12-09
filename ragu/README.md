@@ -29,6 +29,11 @@ ragu/
 │       ├── messages.py
 │       ├── prompt_storage.py
 │       └── README.md
+├── decision/
+│   ├── __init__.py
+│   ├── decision_model.py
+│   ├── types.py
+│   └── README.md
 ├── graph/
 │   ├── __init__.py
 │   ├── artifacts_summarizer.py
@@ -52,6 +57,7 @@ ragu/
 ├── search_engine/
 │   ├── __init__.py
 │   ├── base_engine.py
+│   ├── decision_search.py
 │   ├── global_search.py
 │   ├── local_search.py
 │   ├── mix_search.py
@@ -102,6 +108,10 @@ Chunking logic and chunk data types.
 
 `common/`
 Shared settings, prompt helpers, cache utilities, logging, and base classes.
+
+`decision/`
+Single-token decision model (choice, pointwise and listwise scoring), used by
+`DecisionSearchEngine` to choose the context.
 
 `graph/`
 Graph construction, summarization, indexing, and the `KnowledgeGraph` facade.

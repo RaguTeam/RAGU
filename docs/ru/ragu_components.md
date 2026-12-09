@@ -452,6 +452,49 @@ for subquery in subqueries:
 # q2 Из какой страны был автор? ['q1']
 ```
 
+### Decision Model
+
+Decision model отвечает на закрытый вопрос ровно одним выходным токеном и
+берёт распределение ответа из `top_logprobs` этого токена. Это дешёвый способ
+отобрать релевантные рёбра графа, чанки или комьюнити либо выбрать маршрут
+запроса без разбора сгенерированного текста. Можно использовать тот же `LLM`,
+что генерирует ответы, или отдельный (например, локальную модель в vLLM для
+решений и модель по API для ответов).
+
+```python
+from ragu import DecisionModel
+
+decision_model = DecisionModel(llm)
+
+output = await decision_model.a_score_pointwise(
+    query="Кто написал роман 'Камо Грядеши'?",
+    candidates=chunks,
+    format_fn=lambda chunk: chunk.content,
+)
+print([candidate.probability for candidate in output.scored])
+```
+
+Методы, параметры и особенности бэкендов (`logit_bias` в OpenAI,
+`allowed_token_ids` в vLLM) описаны в
+[`../../ragu/decision/README.md`](../../ragu/decision/README.md).
+
+`DecisionSearchEngine` отбирает контекст с помощью decision model. Он начинает с той
+же окрестности, что и `LocalSearchEngine`, затем модель оценивает ближайшие к запросу
+сущности, отношения и фрагменты, и в промпт ответа попадает только то, что она
+оставила. `DecisionParams(select_hops=2)` добавляет второй шаг: отношения, оставленные
+на первом шаге, ведут к новым сущностям, а их отношения и фрагменты оцениваются с уже
+найденными фактами в промпте. Это помогает на многоходовых вопросах, где нужные для
+ответа факты лежат не в ближайшей окрестности найденных сущностей, и сильно сокращает
+контекст, но стоит одного запроса на каждого кандидата. `LocalSearchEngine` к decision
+model не обращается. Параметры и диагностика описаны в
+[`../../ragu/search_engine/README.md`](../../ragu/search_engine/README.md).
+
+Политика `best_first` не требует, чтобы связь прошла порог: на каждом раунде раскрываются
+связи с наибольшей P(Y), пока не исчерпан бюджет `max_decisions` (по умолчанию 150). При
+`next_query="subquestion"` LLM пишет следующий подвопрос, и по нему идёт поиск по всему
+индексу. Контекст заполняется самыми вероятными кандидатами в пределах
+`max_context_tokens`. Список опций: [`../../ragu/search_engine/README.md`](../../ragu/search_engine/README.md).
+
 ---
 
 ### Prompt tuning

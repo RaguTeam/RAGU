@@ -27,10 +27,18 @@ from ragu.models.decisions import (
     PredicateQuestion, RefusalAnswer, ScoreAnswer, ScoreLevel, ScoreQuestion,
 )
 
+# Graph search decision models
+from ragu.decision import (
+    BaseDecisionModel, DecisionModel, DecisionOutput, JevDecisionModel,
+    ScoredCandidate, SingleDecision,
+)
 
 # Search engines
 from ragu.search_engine import (
     LocalSearchEngine,
+    DecisionParams,
+    DecisionSearchEngine,
+    DecisionSearchRetrieve,
     GlobalSearchEngine,
     MixSearchEngine,
     NaiveSearchEngine,
@@ -58,6 +66,9 @@ __all__ = [
     "GraphRetriever",
     "StorageArguments",
     "LocalSearchEngine",
+    "DecisionParams",
+    "DecisionSearchEngine",
+    "DecisionSearchRetrieve",
     "GlobalSearchEngine",
     "MixSearchEngine",
     "NaiveSearchEngine",
@@ -71,6 +82,12 @@ __all__ = [
     "CachedAsyncOpenAI",
     "EmbedderOpenAI",
     "LLMOpenAI",
+    "BaseDecisionModel",
+    "DecisionModel",
+    "DecisionOutput",
+    "JevDecisionModel",
+    "ScoredCandidate",
+    "SingleDecision",
     "SimpleChunker",
     "SmartSemanticChunker",
     "Chunk", "Document", "TextChunk", "ObjectChunk", "TableChunk", "FormulaChunk", "CodeChunk", "ImageChunk",
