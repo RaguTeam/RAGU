@@ -13,11 +13,15 @@ module is the step before `KnowledgeGraph.build_from_docs`.
 
 ### 1. Install RAGU
 
-`mineru` is a regular RAGU dependency:
-
 ```bash
 pip install -e .
 ```
+
+`mineru` is an **optional** dependency: it requires `openai<3`, while the base
+package pins `openai>=3.57,<4`, so both cannot live in the same environment.
+Install `mineru` in a separate environment for the parsing step and run
+`parse_from_folder` there; the `mineru` extra (`pip install .[mineru]`)
+records the relationship for environments that allow `openai<3`.
 
 ### 2. Start a MinerU server
 

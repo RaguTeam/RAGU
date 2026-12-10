@@ -26,6 +26,11 @@
   with `rate_max_simultaneous` on the `DecisionClient`.
 
 ### Changed
+- `mineru` moved from required dependencies to the optional `mineru` extra:
+  `mineru` requires `openai<3` while the base pins `openai>=3.57.0,<4`.
+  The `mineru.parser` import in `ragu/preprocessing/utils.py` is now lazy, so
+  the package imports without `mineru`; MinerU parsing runs in a separate
+  environment.
 - `FridaEntityDecider` now takes a typed `DecisionClient` plus a `model_name`
   instead of the raw dict-protocol HTTP client; the `criteria` parameter is
   removed, and the fork-only `decisions` module moved to
