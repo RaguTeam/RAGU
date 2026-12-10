@@ -305,13 +305,11 @@ decider = EntityDecider(client, "typesafe/jev-1.14", threshold=0.5)
 aligner = EntityAligner(embedder=embedder, decider=decider)
 ```
 
-**Threshold calibration.** With the per-candidate request shape, measured
-predicate probabilities on the deployed model separate cleanly: same/alias
-pairs score ≈ 0.7–0.95, different entities ≈ 0.1–0.5. A `threshold` of `0.5` is
+**Threshold.** With the per-candidate request shape, measured predicate
+probabilities on the deployed model separate cleanly: same/alias pairs score
+≈ 0.7–0.95, different entities ≈ 0.1–0.5. A `threshold` of `0.5` is
 acceptable; `0.8` rejects true aliases. The request shape and the language of
-the instruction materially affect discrimination — run
-`await decider.calibrate(entity)` once per deployment to fail loudly when the
-model stops separating the two control probes.
+the instruction materially affect discrimination.
 
 ## Data Flow
 

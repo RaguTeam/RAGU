@@ -18,9 +18,7 @@
   `DecisionClient`, `DecisionState`), and the offline test suite in
   `tests/decisions/`. All names are re-exported from `ragu` and `ragu.models`.
 - `EntityDecider` gains an `instruction_template` parameter (the predicate
-  question, language-aware by default) and a `calibrate()` control probe that
-  raises `ValueError` when the model fails to separate an identical candidate
-  from an unrelated one around the threshold.
+  question, language-aware by default).
 - `EntityAligner` now runs `BaseEntityDecider.decide` calls for all candidate
   entities in parallel; the in-flight load on the decision service is bounded
   with `rate_max_simultaneous` on the `DecisionClient`.

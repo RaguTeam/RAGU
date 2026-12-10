@@ -526,32 +526,6 @@ async def test_entity_decider_supports_custom_instruction_template():
     assert decisions[0].same_entity is True
 
 
-async def test_entity_decider_calibrate_passes_when_model_discriminates():
-    source = make_entity("Ivan Petrov")
-
-    def respond(model_name, *, state, questions):
-        instruction = questions[0].instructions
-        probability = 0.9 if "Ivan Petrov" in instruction else 0.1
-        return predicate_result(probability)
-
-    client = AsyncMock(spec=DecisionClient)
-    client.decide.side_effect = respond
-    decider = EntityDecider(client, "decision-model", threshold=0.5)
-
-    await decider.calibrate(source)
-    assert client.decide.await_count == 2
-
-
-async def test_entity_decider_calibrate_fails_when_model_cannot_discriminate():
-    source = make_entity("Ivan Petrov")
-    client = AsyncMock(spec=DecisionClient)
-    client.decide.return_value = predicate_result(0.35)
-    decider = EntityDecider(client, "decision-model", threshold=0.5)
-
-    with pytest.raises(ValueError, match="calibration failed"):
-        await decider.calibrate(source)
-
-
 async def test_entity_decider_connects_to_entity_aligner():
     entities = [
         make_entity("Alice"),

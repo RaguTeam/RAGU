@@ -61,7 +61,7 @@ Decider calls for all candidate entities run in parallel, so a decision
 service is bounded by `rate_max_simultaneous` on the `DecisionClient`
 (`TypeSafeClient`), documented below the decider table in
 [`ragu/models/README.md`](../models/README.md#entity-alignment-deciders)).
-Decider configuration (request shape, threshold calibration, instruction
+Decider configuration (request shape, instruction
 templates) is documented in
 [`ragu/models/README.md`](../models/README.md#entity-alignment-deciders).
 

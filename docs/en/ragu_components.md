@@ -91,8 +91,8 @@ Entity alignment that merges different surface forms of the same entity
 `EntityAligner` (`ragu.graph.entity_alignment`): candidate pairs are found by
 dense-similarity and n-gram overlap, then judged by a pluggable decider —
 `EntityDecider` for Jev-compatible decision models or
-`LLMEntityAlignmentDecider` for a generic LLM. The request shape, threshold
-calibration, and instruction templates are documented in
+`LLMEntityAlignmentDecider` for a generic LLM. The request shape and
+instruction templates are documented in
 [`ragu/models/README.md`](../../ragu/models/README.md#entity-alignment-deciders).
 > Related work: [Chepurova A. et al., 2024](https://aclanthology.org/2024.textgraphs-1.5.pdf).
 

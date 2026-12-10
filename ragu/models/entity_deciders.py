@@ -5,7 +5,6 @@ from tqdm.asyncio import tqdm_asyncio
 
 from ragu.common.base import RaguGenerativeModule
 from ragu.common.global_parameters import Settings
-from ragu.common.logger import logger
 from ragu.common.prompts.entity_alignment import (
     ENTITY_ALIGNMENT_INSTRUCTION,
     EntityDecision,
@@ -61,7 +60,6 @@ EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE = (
     'Does "{name}" with description "{description}" denote the same real-world '
     "entity as the source entity?"
 )
-_CALIBRATION_PROBE_NAME = "K7XZQ-Calibration-Probe-0"
 
 
 def _default_entity_decider_instruction_template() -> str:
@@ -169,59 +167,6 @@ class EntityDecider(BaseEntityDecider):
             )
             for candidate, probability in zip(candidates, probabilities)
         ]
-
-    async def calibrate(self, entity: Entity) -> None:
-        """
-        Verify that the model and instruction template actually discriminate.
-
-        Runs two control probes through the same per-candidate request path as
-        :meth:`decide`: an identical copy of ``entity`` must score at or
-        above ``threshold`` and an unrelated probe name must score below it.
-
-        :param entity: Any entity used as the probe source.
-        :raises ValueError: When the probes do not separate around the
-            threshold.
-        """
-        identical = Entity(
-            entity_name=entity.entity_name,
-            entity_type=entity.entity_type,
-            description=entity.description,
-            source_chunk_id=list(entity.source_chunk_id),
-            documents_id=list(entity.documents_id),
-        )
-        probe = Entity(
-            entity_name=_CALIBRATION_PROBE_NAME,
-            entity_type=entity.entity_type,
-            description="",
-            source_chunk_id=[],
-        )
-
-        same_score, different_score = await tqdm_asyncio.gather(
-            self._predicate_probability(entity, identical),
-            self._predicate_probability(entity, probe),
-            desc="Entity decider calibration",
-        )
-        logger.debug(
-            f"Entity decider calibration: same={same_score:.3f}, "
-            f"different={different_score:.3f}, threshold={self.threshold}"
-        )
-
-        problems = []
-        if same_score < self.threshold:
-            problems.append(
-                f"identical candidate scored {same_score:.3f} below threshold {self.threshold}"
-            )
-        if different_score >= self.threshold:
-            problems.append(
-                f"unrelated probe scored {different_score:.3f} at or above threshold {self.threshold}"
-            )
-        if problems:
-            raise ValueError(
-                "Entity decider calibration failed: "
-                + "; ".join(problems)
-                + f". Check the model and instruction language "
-                f"(template: {self.instruction_template!r})"
-            )
 
     async def _predicate_probability(self, entity: Entity, candidate: Entity) -> float:
         question = PredicateQuestion(
