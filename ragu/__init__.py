@@ -29,6 +29,23 @@ from ragu.models import (
     LLMEntityAlignmentDecider,
     LLMOpenAI,
 )
+from ragu.models.typesafe import TypeSafeClient
+from ragu.models.decisions import (
+    ChoiceAnswer,
+    ChoiceOption,
+    ChoiceQuestion,
+    DecisionAnswer,
+    DecisionClient,
+    DecisionQuestion,
+    DecisionResult,
+    DecisionState,
+    PredicateAnswer,
+    PredicateQuestion,
+    RefusalAnswer,
+    ScoreAnswer,
+    ScoreLevel,
+    ScoreQuestion,
+)
 
 # Search engines
 from ragu.search_engine import (
@@ -72,6 +89,21 @@ __all__ = [
     "FridaEntityDecider",
     "LLMEntityAlignmentDecider",
     "LLMOpenAI",
+    "TypeSafeClient",
+    "ChoiceAnswer",
+    "ChoiceOption",
+    "ChoiceQuestion",
+    "DecisionAnswer",
+    "DecisionClient",
+    "DecisionQuestion",
+    "DecisionResult",
+    "DecisionState",
+    "PredicateAnswer",
+    "PredicateQuestion",
+    "RefusalAnswer",
+    "ScoreAnswer",
+    "ScoreLevel",
+    "ScoreQuestion",
     "SimpleChunker",
     "SmartSemanticChunker",
     "Chunk", "Document", "TextChunk", "ObjectChunk", "TableChunk", "FormulaChunk", "CodeChunk", "ImageChunk",

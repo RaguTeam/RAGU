@@ -58,8 +58,8 @@ dense-similarity and n-gram overlap, an `EntityDecider`
 accepted candidates are merged into one entity with relations rewritten to
 the canonical entity. Pass it to the builder as `entity_aligner=aligner`.
 Decider calls for all candidate entities run in parallel, so a decision
-service such as vLLM is bounded by `HTTPDecisionClient(max_simultaneous=...)`
-(documented below the decider table in
+service is bounded by `rate_max_simultaneous` on the `DecisionClient`
+(`TypeSafeClient`), documented below the decider table in
 [`ragu/models/README.md`](../models/README.md#entity-alignment-deciders)).
 Decider configuration (request shape, threshold calibration, instruction
 templates) is documented in

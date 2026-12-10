@@ -90,7 +90,7 @@ Entity alignment that merges different surface forms of the same entity
 (e.g., *“Peter I”*, *“Emperor Peter the Great”*) is available through
 `EntityAligner` (`ragu.graph.entity_alignment`): candidate pairs are found by
 dense-similarity and n-gram overlap, then judged by a pluggable decider —
-`FridaEntityDecider` for FRIDA-Decisions-style models or
+`FridaEntityDecider` for Jev-compatible decision models or
 `LLMEntityAlignmentDecider` for a generic LLM. The request shape, threshold
 calibration, and instruction templates are documented in
 [`ragu/models/README.md`](../../ragu/models/README.md#entity-alignment-deciders).

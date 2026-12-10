@@ -9,7 +9,7 @@ from tqdm.asyncio import tqdm_asyncio
 
 from ragu.graph.graph_builder_pipeline import GraphBuilderModule
 from ragu.graph.types import Entity, Relation
-from ragu.models.decisions import EntityDecider
+from ragu.models.entity_deciders import EntityDecider
 from ragu.models.embedder import Embedder
 
 

@@ -14,7 +14,13 @@ from ragu.common.prompts.entity_alignment import (
 from ragu.common.prompts.messages import render
 from ragu.common.prompts.prompt_storage import require_prompt_schema
 from ragu.graph.types import Entity
-from ragu.models.decision_client import DecisionClient, DecisionRequest, DecisionResponse
+from ragu.models.decisions import (
+    DecisionClient,
+    DecisionResult,
+    DecisionState,
+    PredicateAnswer,
+    PredicateQuestion,
+)
 from ragu.models.llm import LLM
 
 __all__ = [
@@ -64,19 +70,13 @@ def _default_frida_instruction_template() -> str:
     return EN_FRIDA_INSTRUCTION_TEMPLATE
 
 
-def _parse_noul_probability(response: DecisionResponse, candidate_name: str) -> float:
-    answers = response.get("answers")
-    if not isinstance(answers, dict):
-        raise TypeError("Decision model response must contain answers")
-    answer = answers.get("same_entity")
-    if not isinstance(answer, dict) or "noul" not in answer:
-        raise ValueError(f"Decision model response has no noul answer for {candidate_name}")
-    try:
-        probability = float(answer["noul"])
-    except (TypeError, ValueError) as error:
-        raise ValueError(f"Invalid noul probability for {candidate_name}") from error
+def _parse_predicate_probability(result: DecisionResult, candidate_name: str) -> float:
+    answer = result.answers.get("same_entity")
+    if not isinstance(answer, PredicateAnswer):
+        raise ValueError(f"Decision model response has no predicate answer for {candidate_name}")
+    probability = answer.probability
     if not math.isfinite(probability) or not 0.0 <= probability <= 1.0:
-        raise ValueError(f"Invalid noul probability for {candidate_name}")
+        raise ValueError(f"Invalid predicate probability for {candidate_name}")
     return probability
 
 
@@ -116,39 +116,39 @@ class LLMEntityAlignmentDecider(RaguGenerativeModule, EntityDecider):
 
 class FridaEntityDecider(EntityDecider):
     """
-    Decide entity identity with FRIDA-Decisions or a compatible model.
+    Decide entity identity with a Jev-compatible decision model.
 
     The deployed ``frida_jev`` model does not discriminate candidates sent in
     a single batched request, so each candidate is decided in its own request:
     the state carries only the source entity without its internal ID, the
-    candidate name and description are embedded in the ``noul`` question
+    candidate name and description are embedded in the predicate question
     instruction, and ``candidate_entities`` stays empty. Candidates with
     probability greater than or equal to ``threshold`` are accepted.
 
-    :param decider_client: HTTP structured decision client.
+    :param decider_client: Typed decision client (``DecisionClient`` protocol).
+    :param model_name: Decision model identifier passed to the client.
     :param threshold: Minimum probability of the affirmative answer.
-    :param instruction_template: ``noul`` question template with a ``{name}``
+    :param instruction_template: Predicate question template with a ``{name}``
         placeholder for the candidate name and an optional ``{description}``
         placeholder for its description. When omitted, the built-in template
         matching ``Settings.language`` is used.
-    :param criteria: Optional option-to-description map added to the question.
     """
 
     def __init__(
         self,
         decider_client: DecisionClient,
+        model_name: str,
         threshold: float = 0.5,
         instruction_template: str | None = None,
-        criteria: dict[str, str] | None = None,
     ):
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("threshold must be between 0 and 1")
         if instruction_template is not None and "{name}" not in instruction_template:
             raise ValueError("instruction_template must contain a {name} placeholder")
         self.decider_client = decider_client
+        self.model_name = model_name
         self.threshold = threshold
         self.instruction_template = instruction_template or _default_frida_instruction_template()
-        self.criteria = criteria
 
     async def decide(
         self,
@@ -159,7 +159,7 @@ class FridaEntityDecider(EntityDecider):
             return []
 
         probabilities = await tqdm_asyncio.gather(
-            *[self._noul_probability(entity, candidate) for candidate in candidates],
+            *[self._predicate_probability(entity, candidate) for candidate in candidates],
             desc="FRIDA entity alignment",
         )
         return [
@@ -197,8 +197,8 @@ class FridaEntityDecider(EntityDecider):
         )
 
         same_score, different_score = await tqdm_asyncio.gather(
-            self._noul_probability(entity, identical),
-            self._noul_probability(entity, probe),
+            self._predicate_probability(entity, identical),
+            self._predicate_probability(entity, probe),
             desc="FRIDA decider calibration",
         )
         logger.debug(
@@ -223,26 +223,25 @@ class FridaEntityDecider(EntityDecider):
                 f"(template: {self.instruction_template!r})"
             )
 
-    async def _noul_probability(self, entity: Entity, candidate: Entity) -> float:
-        question = {
-            "type": "noul",
-            "instructions": self.instruction_template.format(
+    async def _predicate_probability(self, entity: Entity, candidate: Entity) -> float:
+        question = PredicateQuestion(
+            name="same_entity",
+            instructions=self.instruction_template.format(
                 name=candidate.entity_name,
                 description=candidate.description,
             ),
-        }
-        if self.criteria:
-            question["criteria"] = self.criteria
-        request: DecisionRequest = {
-            "state": {
-                "source_entity": {
-                    "name": entity.entity_name,
-                    "type": entity.entity_type,
-                    "description": entity.description,
-                },
-                "candidate_entities": [],
+        )
+        state: DecisionState = {
+            "source_entity": {
+                "name": entity.entity_name,
+                "type": entity.entity_type,
+                "description": entity.description,
             },
-            "questions": {"same_entity": question},
+            "candidate_entities": [],
         }
-        response = await self.decider_client.decide(request)
-        return _parse_noul_probability(response, candidate.entity_name)
+        result = await self.decider_client.decide(
+            self.model_name,
+            state=state,
+            questions=[question],
+        )
+        return _parse_predicate_probability(result, candidate.entity_name)

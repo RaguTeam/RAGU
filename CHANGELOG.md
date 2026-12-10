@@ -6,27 +6,49 @@
 - Entity alignment stage: `EntityAligner` (`ragu.graph.entity_alignment`) merges
   duplicate entities before relation summarization and community detection,
   driven by a pluggable `EntityDecider` — `FridaEntityDecider` for
-  FRIDA-Decisions-style models, `LLMEntityAlignmentDecider` for a generic LLM.
-  `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`, `FridaEntityDecider`,
-  and `LLMEntityAlignmentDecider` are re-exported from `ragu` and `ragu.models`.
-- `FridaEntityDecider` gains `instruction_template` (the `noul` question,
-  language-aware by default) and `criteria` parameters plus a `calibrate()`
-  control probe that raises `ValueError` when the model fails to separate an
-  identical candidate from an unrelated one around the threshold.
+  Jev-compatible decision models, `LLMEntityAlignmentDecider` for a generic
+  LLM. `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`,
+  `FridaEntityDecider`, and `LLMEntityAlignmentDecider` are re-exported from
+  `ragu` and `ragu.models`.
+- Typed decision subsystem ported from upstream `release/0.2.0`:
+  `TypeSafeClient` (TypeSafe and OpenRouter Jev routes), `CachedAsyncOpenAI.decide`
+  (OpenAI Decisions API), the public question and answer types
+  (`PredicateQuestion`, `ChoiceQuestion`, `ScoreQuestion`, `PredicateAnswer`,
+  `ChoiceAnswer`, `ScoreAnswer`, `RefusalAnswer`, `DecisionResult`,
+  `DecisionClient`, `DecisionState`), and the offline test suite in
+  `tests/decisions/`. All names are re-exported from `ragu` and `ragu.models`.
+- `FridaEntityDecider` gains an `instruction_template` parameter (the predicate
+  question, language-aware by default) and a `calibrate()` control probe that
+  raises `ValueError` when the model fails to separate an identical candidate
+  from an unrelated one around the threshold.
 - `EntityAligner` now runs `EntityDecider.decide` calls for all candidate
-  entities in parallel, and `HTTPDecisionClient` gains a `max_simultaneous`
-  parameter that queues in-flight requests on a semaphore to bound the load
-  on the decision service.
+  entities in parallel; the in-flight load on the decision service is bounded
+  with `rate_max_simultaneous` on the `DecisionClient`.
+
+### Changed
+- `FridaEntityDecider` now takes a typed `DecisionClient` plus a `model_name`
+  instead of the raw dict-protocol HTTP client; the `criteria` parameter is
+  removed, and the fork-only `decisions` module moved to
+  `ragu.models.entity_deciders` (public names unchanged).
+- `openai` pin raised to `>=3.57.0,<4` (required by `CachedAsyncOpenAI.decide`);
+  `httpx` added as a direct dependency for `TypeSafeClient`.
+- `CachedAsyncOpenAI` gains a shared `timeout` parameter for chat, embeddings,
+  decisions and scoring; `embed_timeout` remains a backward-compatible alias.
+- Chat requests accept `reasoning_effort` and `extra_body` in addition to
+  `temperature` and `top_p`; provider-specific fields go into `extra_body`.
 
 ### Fixed
-- `FridaEntityDecider` now sends one FRIDA request per candidate with the
-  candidate name embedded in the `noul` instruction, instead of a single
+- `FridaEntityDecider` now sends one decision request per candidate with the
+  candidate name embedded in the predicate instruction, instead of a single
   batched request with positional references that the deployed `frida_jev`
   model does not discriminate.
 
 ### Removed
 - Removed the deprecated compact-model extraction adapter and its four prompts.
   Use `ArtifactsExtractorLLM` or `TwoStageArtifactsExtractorLLM` instead.
+- Removed `HTTPDecisionClient` and the raw dict decision protocol
+  (`ragu.models.decision_client`); use the typed `DecisionClient`
+  implementations (`TypeSafeClient`, `CachedAsyncOpenAI.decide`).
 
 ## [0.1.0] - 2026-09-08
 
