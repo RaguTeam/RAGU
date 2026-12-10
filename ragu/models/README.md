@@ -263,19 +263,19 @@ search engines to rerank retrieved chunks.
 
 ### Entity alignment deciders
 
-`EntityDecider` is the abstract policy consumed by `EntityAligner`
+`BaseEntityDecider` is the abstract policy consumed by `EntityAligner`
 (`ragu.graph.entity_alignment`): given a source entity and candidate entities,
 it decides which candidates denote the same real-world entity.
 
 - `LLMEntityAlignmentDecider` delegates the judgment to a generic LLM: one
   structured-output completion for all candidates.
-- `FridaEntityDecider` asks a Jev-compatible decision model (any
+- `EntityDecider` asks a Jev-compatible decision model (any
   `DecisionClient`, typically `TypeSafeClient`) one predicate question per
   candidate. The state carries only the source entity without its internal ID,
   the candidate name and description are embedded in the instruction
   (`instruction_template`, `{name}` and optional `{description}` placeholders),
   and `candidate_entities` stays empty. One request per candidate is required:
-  the deployed `frida_jev` model does not discriminate candidates sent in a
+  the deployed decision model does not discriminate candidates sent in a
   single batched request, so batched positional instructions must not be used.
 
 | Parameter | Description | Default |
@@ -283,10 +283,10 @@ it decides which candidates denote the same real-world entity.
 | `decider_client` | `DecisionClient` (typically `TypeSafeClient`) | — |
 | `model_name` | Decision model identifier passed to the client on every call | — |
 | `threshold` | Minimum predicate probability to accept a candidate | `0.5` |
-| `instruction_template` | Predicate question template with a `{name}` placeholder and an optional `{description}` placeholder; defaults to the built-in template for `Settings.language` (`RU_FRIDA_INSTRUCTION_TEMPLATE` for Russian, `EN_FRIDA_INSTRUCTION_TEMPLATE` otherwise) | `None` |
+| `instruction_template` | Predicate question template with a `{name}` placeholder and an optional `{description}` placeholder; defaults to the built-in template for `Settings.language` (`RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE` for Russian, `EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE` otherwise) | `None` |
 
 `EntityAligner` runs decider calls for all candidate entities in parallel, and
-`FridaEntityDecider` sends one request per candidate — bound the in-flight load
+`EntityDecider` sends one request per candidate — bound the in-flight load
 on the decision service with `rate_max_simultaneous` on the client (see
 [Decisions](#decisions-typed-questions-about-one-state)).
 
@@ -294,14 +294,14 @@ on the decision service with `rate_max_simultaneous` on the client (see
 import os
 
 from ragu.graph.entity_alignment import EntityAligner
-from ragu.models.entity_deciders import FridaEntityDecider
+from ragu.models.entity_deciders import EntityDecider
 from ragu.models.typesafe import TypeSafeClient
 
 client = TypeSafeClient(
     api_key=os.environ["TYPESAFE_API_KEY"],
     rate_max_simultaneous=8,
 )
-decider = FridaEntityDecider(client, "frida_jev", threshold=0.5)
+decider = EntityDecider(client, "typesafe/jev-1.14", threshold=0.5)
 aligner = EntityAligner(embedder=embedder, decider=decider)
 ```
 

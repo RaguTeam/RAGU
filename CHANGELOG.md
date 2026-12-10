@@ -5,10 +5,10 @@
 ### Added
 - Entity alignment stage: `EntityAligner` (`ragu.graph.entity_alignment`) merges
   duplicate entities before relation summarization and community detection,
-  driven by a pluggable `EntityDecider` — `FridaEntityDecider` for
+  driven by a pluggable `BaseEntityDecider` — `EntityDecider` for
   Jev-compatible decision models, `LLMEntityAlignmentDecider` for a generic
   LLM. `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`,
-  `FridaEntityDecider`, and `LLMEntityAlignmentDecider` are re-exported from
+  `EntityDecider`, and `LLMEntityAlignmentDecider` are re-exported from
   `ragu` and `ragu.models`.
 - Typed decision subsystem ported from upstream `release/0.2.0`:
   `TypeSafeClient` (TypeSafe and OpenRouter Jev routes), `CachedAsyncOpenAI.decide`
@@ -17,21 +17,25 @@
   `ChoiceAnswer`, `ScoreAnswer`, `RefusalAnswer`, `DecisionResult`,
   `DecisionClient`, `DecisionState`), and the offline test suite in
   `tests/decisions/`. All names are re-exported from `ragu` and `ragu.models`.
-- `FridaEntityDecider` gains an `instruction_template` parameter (the predicate
+- `EntityDecider` gains an `instruction_template` parameter (the predicate
   question, language-aware by default) and a `calibrate()` control probe that
   raises `ValueError` when the model fails to separate an identical candidate
   from an unrelated one around the threshold.
-- `EntityAligner` now runs `EntityDecider.decide` calls for all candidate
+- `EntityAligner` now runs `BaseEntityDecider.decide` calls for all candidate
   entities in parallel; the in-flight load on the decision service is bounded
   with `rate_max_simultaneous` on the `DecisionClient`.
 
 ### Changed
+- Entity deciders use vendor-neutral names: the decision-model
+  decider is `EntityDecider`, the abstract base is `BaseEntityDecider`, and the
+  instruction templates are `RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE` /
+  `EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE`.
 - `mineru` moved from required dependencies to the optional `mineru` extra:
   `mineru` requires `openai<3` while the base pins `openai>=3.57.0,<4`.
   The `mineru.parser` import in `ragu/preprocessing/utils.py` is now lazy, so
   the package imports without `mineru`; MinerU parsing runs in a separate
   environment.
-- `FridaEntityDecider` now takes a typed `DecisionClient` plus a `model_name`
+- `EntityDecider` now takes a typed `DecisionClient` plus a `model_name`
   instead of the raw dict-protocol HTTP client; the `criteria` parameter is
   removed, and the fork-only `decisions` module moved to
   `ragu.models.entity_deciders` (public names unchanged).
@@ -43,9 +47,9 @@
   `temperature` and `top_p`; provider-specific fields go into `extra_body`.
 
 ### Fixed
-- `FridaEntityDecider` now sends one decision request per candidate with the
+- `EntityDecider` now sends one decision request per candidate with the
   candidate name embedded in the predicate instruction, instead of a single
-  batched request with positional references that the deployed `frida_jev`
+  batched request with positional references that the deployed decision
   model does not discriminate.
 - Library logging no longer reaches into `openai._utils._logs` internals
   (removed in `openai` 3.x); the `openai`, `httpx` and `httpx2` loggers are

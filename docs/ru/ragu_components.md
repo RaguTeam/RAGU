@@ -88,7 +88,7 @@
 *«Пётр Первый»*, *«Император Пётр I»*, *«Пётр Великий»*) доступно через
 `EntityAligner` (`ragu.graph.entity_alignment`): пары кандидатов
 подбираются по плотному сходству и n-граммному перекрытию, решение об
-идентичности принимает подключаемый decider — `FridaEntityDecider` для
+идентичности принимает подключаемый decider — `EntityDecider` для
 Jev-совместимых decision-моделей или `LLMEntityAlignmentDecider` для обычного LLM.
 Форма запроса, калибровка порога и шаблоны инструкций описаны в
 [`ragu/models/README.md`](../../ragu/models/README.md#entity-alignment-deciders).

@@ -21,10 +21,10 @@ from ragu.models.decisions import (
     RefusalAnswer,
 )
 from ragu.models.entity_deciders import (
-    EntityDecider,
+    BaseEntityDecider,
     EntityDecision,
     EntityDecisionBatch,
-    FridaEntityDecider,
+    EntityDecider,
     LLMEntityAlignmentDecider,
 )
 from ragu.models.embedder import Embedder
@@ -54,7 +54,7 @@ class DummyEmbedder(Embedder):
         return [self.vector(text) for text in texts]
 
 
-class RecordingDecider(EntityDecider):
+class RecordingDecider(BaseEntityDecider):
     def __init__(self, accepted=None):
         self.accepted = {frozenset(pair) for pair in accepted or []}
         self.calls = []
@@ -70,7 +70,7 @@ class RecordingDecider(EntityDecider):
         ]
 
 
-class ConcurrencyTrackingDecider(EntityDecider):
+class ConcurrencyTrackingDecider(BaseEntityDecider):
     def __init__(self, accepted=None, delay=0.05):
         self.accepted = {frozenset(pair) for pair in accepted or []}
         self.delay = delay
@@ -427,14 +427,14 @@ async def test_llm_decider_uses_structured_output():
     assert candidate.id in str(kwargs["conversation"])
 
 
-def predicate_result(probability, model_name="frida_jev"):
+def predicate_result(probability, model_name="decision-model"):
     return DecisionResult(
         answers={"same_entity": PredicateAnswer(probability=probability)},
         requested_model=model_name,
     )
 
 
-async def test_frida_decider_sends_one_request_per_candidate():
+async def test_entity_decider_sends_one_request_per_candidate():
     source = make_entity("Ivan Petrov")
     candidates = [make_entity("I. Petrov"), make_entity("Ivan Petrovich")]
 
@@ -445,7 +445,7 @@ async def test_frida_decider_sends_one_request_per_candidate():
 
     client = AsyncMock(spec=DecisionClient)
     client.decide.side_effect = respond
-    decider = FridaEntityDecider(client, "frida_jev", threshold=0.75)
+    decider = EntityDecider(client, "decision-model", threshold=0.75)
 
     assert await decider.decide(source, []) == []
     client.decide.assert_not_awaited()
@@ -459,7 +459,7 @@ async def test_frida_decider_sends_one_request_per_candidate():
     calls = client.decide.await_args_list
     assert len(calls) == len(candidates)
     for call in calls:
-        assert call.args[0] == "frida_jev"
+        assert call.args[0] == "decision-model"
         assert call.kwargs["state"]["source_entity"] == {
             "name": source.entity_name,
             "type": source.entity_type,
@@ -484,38 +484,38 @@ async def test_frida_decider_sends_one_request_per_candidate():
     assert covered == sorted(candidate.entity_name for candidate in candidates)
 
 
-async def test_frida_decider_rejects_invalid_response_and_threshold():
+async def test_entity_decider_rejects_invalid_response_and_threshold():
     with pytest.raises(ValueError, match="threshold must be between"):
-        FridaEntityDecider(AsyncMock(spec=DecisionClient), "m", threshold=1.1)
+        EntityDecider(AsyncMock(spec=DecisionClient), "m", threshold=1.1)
 
     with pytest.raises(ValueError, match="\\{name\\}"):
-        FridaEntityDecider(
+        EntityDecider(
             AsyncMock(spec=DecisionClient), "m", instruction_template="no placeholder"
         )
 
     client = AsyncMock(spec=DecisionClient)
     client.decide.return_value = predicate_result(1.2)
-    decider = FridaEntityDecider(client, "frida_jev")
+    decider = EntityDecider(client, "decision-model")
 
     with pytest.raises(ValueError, match="Invalid predicate probability"):
         await decider.decide(make_entity("Alice"), [make_entity("A. Smith")])
 
     client.decide.return_value = DecisionResult(
         answers={"same_entity": RefusalAnswer()},
-        requested_model="frida_jev",
+        requested_model="decision-model",
     )
     with pytest.raises(ValueError, match="no predicate answer"):
         await decider.decide(make_entity("Alice"), [make_entity("A. Smith")])
 
 
-async def test_frida_decider_supports_custom_instruction_template():
+async def test_entity_decider_supports_custom_instruction_template():
     source = make_entity("Ivan Petrov")
     candidate = make_entity("I. Petrov")
     client = AsyncMock(spec=DecisionClient)
     client.decide.return_value = predicate_result(0.9)
-    decider = FridaEntityDecider(
+    decider = EntityDecider(
         client,
-        "frida_jev",
+        "decision-model",
         instruction_template='Does the candidate "{name}" match the source?',
     )
 
@@ -526,7 +526,7 @@ async def test_frida_decider_supports_custom_instruction_template():
     assert decisions[0].same_entity is True
 
 
-async def test_frida_calibrate_passes_when_model_discriminates():
+async def test_entity_decider_calibrate_passes_when_model_discriminates():
     source = make_entity("Ivan Petrov")
 
     def respond(model_name, *, state, questions):
@@ -536,23 +536,23 @@ async def test_frida_calibrate_passes_when_model_discriminates():
 
     client = AsyncMock(spec=DecisionClient)
     client.decide.side_effect = respond
-    decider = FridaEntityDecider(client, "frida_jev", threshold=0.5)
+    decider = EntityDecider(client, "decision-model", threshold=0.5)
 
     await decider.calibrate(source)
     assert client.decide.await_count == 2
 
 
-async def test_frida_calibrate_fails_when_model_cannot_discriminate():
+async def test_entity_decider_calibrate_fails_when_model_cannot_discriminate():
     source = make_entity("Ivan Petrov")
     client = AsyncMock(spec=DecisionClient)
     client.decide.return_value = predicate_result(0.35)
-    decider = FridaEntityDecider(client, "frida_jev", threshold=0.5)
+    decider = EntityDecider(client, "decision-model", threshold=0.5)
 
     with pytest.raises(ValueError, match="calibration failed"):
         await decider.calibrate(source)
 
 
-async def test_frida_decider_connects_to_entity_aligner():
+async def test_entity_decider_connects_to_entity_aligner():
     entities = [
         make_entity("Alice"),
         make_entity("Alice Smith"),
@@ -562,7 +562,7 @@ async def test_frida_decider_connects_to_entity_aligner():
     client.decide.side_effect = lambda model_name, *, state, questions: predicate_result(1.0)
     aligner = EntityAligner(
         DummyEmbedder(),
-        FridaEntityDecider(client, "frida_jev"),
+        EntityDecider(client, "decision-model"),
     )
 
     aligned, _ = await aligner.run(entities, [])
@@ -577,12 +577,13 @@ def test_decider_symbols_are_reexported_from_package_roots() -> None:
     import ragu
     import ragu.models
 
-    assert ragu.FridaEntityDecider is FridaEntityDecider
+    assert ragu.EntityDecider is EntityDecider
     assert ragu.LLMEntityAlignmentDecider is LLMEntityAlignmentDecider
     assert ragu.EntityDecider is EntityDecider
+    assert ragu.BaseEntityDecider is BaseEntityDecider
     assert ragu.EntityDecision is EntityDecision
     assert ragu.EntityDecisionBatch is EntityDecisionBatch
-    assert ragu.models.FridaEntityDecider is FridaEntityDecider
+    assert ragu.models.EntityDecider is EntityDecider
     assert ragu.TypeSafeClient is TypeSafeClient
     assert ragu.models.TypeSafeClient is TypeSafeClient
     assert ragu.PredicateQuestion is PredicateQuestion

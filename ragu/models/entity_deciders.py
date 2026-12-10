@@ -24,17 +24,17 @@ from ragu.models.decisions import (
 from ragu.models.llm import LLM
 
 __all__ = [
-    "EN_FRIDA_INSTRUCTION_TEMPLATE",
-    "EntityDecider",
+    "BaseEntityDecider",
+    "EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE",
     "EntityDecision",
     "EntityDecisionBatch",
-    "FridaEntityDecider",
+    "EntityDecider",
     "LLMEntityAlignmentDecider",
-    "RU_FRIDA_INSTRUCTION_TEMPLATE",
+    "RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE",
 ]
 
 
-class EntityDecider(ABC):
+class BaseEntityDecider(ABC):
     @abstractmethod
     async def decide(
         self,
@@ -53,21 +53,21 @@ def _entity_payload(entity: Entity) -> dict[str, str]:
     }
 
 
-RU_FRIDA_INSTRUCTION_TEMPLATE = (
+RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE = (
     "Описывает ли «{name}» с описанием «{description}» ту же реальную сущность, "
     "что и source_entity?"
 )
-EN_FRIDA_INSTRUCTION_TEMPLATE = (
+EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE = (
     'Does "{name}" with description "{description}" denote the same real-world '
     "entity as the source entity?"
 )
-_FRIDA_CALIBRATION_PROBE_NAME = "K7XZQ-Calibration-Probe-0"
+_CALIBRATION_PROBE_NAME = "K7XZQ-Calibration-Probe-0"
 
 
-def _default_frida_instruction_template() -> str:
+def _default_entity_decider_instruction_template() -> str:
     if Settings.language.strip().lower().startswith("ru"):
-        return RU_FRIDA_INSTRUCTION_TEMPLATE
-    return EN_FRIDA_INSTRUCTION_TEMPLATE
+        return RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE
+    return EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE
 
 
 def _parse_predicate_probability(result: DecisionResult, candidate_name: str) -> float:
@@ -80,7 +80,7 @@ def _parse_predicate_probability(result: DecisionResult, candidate_name: str) ->
     return probability
 
 
-class LLMEntityAlignmentDecider(RaguGenerativeModule, EntityDecider):
+class LLMEntityAlignmentDecider(RaguGenerativeModule, BaseEntityDecider):
     def __init__(self, llm: LLM):
         RaguGenerativeModule.__init__(
             self,
@@ -114,11 +114,11 @@ class LLMEntityAlignmentDecider(RaguGenerativeModule, EntityDecider):
         return response.decisions
 
 
-class FridaEntityDecider(EntityDecider):
+class EntityDecider(BaseEntityDecider):
     """
     Decide entity identity with a Jev-compatible decision model.
 
-    The deployed ``frida_jev`` model does not discriminate candidates sent in
+    The deployed decision model does not discriminate candidates sent in
     a single batched request, so each candidate is decided in its own request:
     the state carries only the source entity without its internal ID, the
     candidate name and description are embedded in the predicate question
@@ -148,7 +148,7 @@ class FridaEntityDecider(EntityDecider):
         self.decider_client = decider_client
         self.model_name = model_name
         self.threshold = threshold
-        self.instruction_template = instruction_template or _default_frida_instruction_template()
+        self.instruction_template = instruction_template or _default_entity_decider_instruction_template()
 
     async def decide(
         self,
@@ -160,7 +160,7 @@ class FridaEntityDecider(EntityDecider):
 
         probabilities = await tqdm_asyncio.gather(
             *[self._predicate_probability(entity, candidate) for candidate in candidates],
-            desc="FRIDA entity alignment",
+            desc="Entity alignment",
         )
         return [
             EntityDecision(
@@ -190,7 +190,7 @@ class FridaEntityDecider(EntityDecider):
             documents_id=list(entity.documents_id),
         )
         probe = Entity(
-            entity_name=_FRIDA_CALIBRATION_PROBE_NAME,
+            entity_name=_CALIBRATION_PROBE_NAME,
             entity_type=entity.entity_type,
             description="",
             source_chunk_id=[],
@@ -199,10 +199,10 @@ class FridaEntityDecider(EntityDecider):
         same_score, different_score = await tqdm_asyncio.gather(
             self._predicate_probability(entity, identical),
             self._predicate_probability(entity, probe),
-            desc="FRIDA decider calibration",
+            desc="Entity decider calibration",
         )
         logger.debug(
-            f"FRIDA decider calibration: same={same_score:.3f}, "
+            f"Entity decider calibration: same={same_score:.3f}, "
             f"different={different_score:.3f}, threshold={self.threshold}"
         )
 
@@ -217,7 +217,7 @@ class FridaEntityDecider(EntityDecider):
             )
         if problems:
             raise ValueError(
-                "FRIDA decider calibration failed: "
+                "Entity decider calibration failed: "
                 + "; ".join(problems)
                 + f". Check the model and instruction language "
                 f"(template: {self.instruction_template!r})"

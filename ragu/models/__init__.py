@@ -45,18 +45,18 @@ __all__ = [
     'ScoreAnswer',
     'ScoreLevel',
     'ScoreQuestion',
-    'EntityDecider',
+    'BaseEntityDecider',
     'EntityDecision',
     'EntityDecisionBatch',
-    'FridaEntityDecider',
+    'EntityDecider',
     'LLMEntityAlignmentDecider',
 ]
 
 _DECIDER_NAMES = frozenset((
-    'EntityDecider',
+    'BaseEntityDecider',
     'EntityDecision',
     'EntityDecisionBatch',
-    'FridaEntityDecider',
+    'EntityDecider',
     'LLMEntityAlignmentDecider',
 ))
 
