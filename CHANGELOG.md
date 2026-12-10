@@ -42,6 +42,10 @@
   candidate name embedded in the predicate instruction, instead of a single
   batched request with positional references that the deployed `frida_jev`
   model does not discriminate.
+- Library logging no longer reaches into `openai._utils._logs` internals
+  (removed in `openai` 3.x); the `openai`, `httpx` and `httpx2` loggers are
+  silenced through the standard `logging` API, keeping `openai>=3.57.0,<4`
+  imports working.
 
 ### Removed
 - Removed the deprecated compact-model extraction adapter and its four prompts.
