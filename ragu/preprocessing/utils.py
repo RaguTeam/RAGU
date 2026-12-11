@@ -1,11 +1,13 @@
 from collections.abc import Collection
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from mineru.parser import MinerUApiParser
-from mineru.parser.writer import FileBasedDataWriter
 from tqdm import tqdm
 
 from ragu.common.logger import logger
+
+if TYPE_CHECKING:
+    from mineru.parser import MinerUApiParser
 
 MINERU_SUPPORTED_EXTENSIONS = frozenset({
     ".pdf",
@@ -18,12 +20,18 @@ MINERU_SUPPORTED_EXTENSIONS = frozenset({
 
 
 def parse_from_folder(
-    client: MinerUApiParser,
+    client: "MinerUApiParser",
     folder: str | Path,
     result_folder: str | Path,
     file_extensions: Collection[str] | None = None,
 ) -> None:
-    
+    try:
+        from mineru.parser.writer import FileBasedDataWriter
+    except ImportError as error:
+        raise ImportError(
+            "MinerU parsing requires the mineru package: pip install mineru"
+        ) from error
+
     data = Path(folder)
     result = Path(result_folder)
     extensions = (

@@ -9,7 +9,7 @@ from tqdm.asyncio import tqdm_asyncio
 
 from ragu.graph.graph_builder_pipeline import GraphBuilderModule
 from ragu.graph.types import Entity, Relation
-from ragu.models.decisions import EntityDecider
+from ragu.models.entity_deciders import BaseEntityDecider
 from ragu.models.embedder import Embedder
 
 
@@ -50,7 +50,7 @@ class EntityAligner(GraphBuilderModule):
     def __init__(
         self,
         embedder: Embedder,
-        decider: EntityDecider,
+        decider: BaseEntityDecider,
         candidate_top_k: int = 5,
         max_candidates_per_entity: int = 15,
         ngram_size: int = 3,

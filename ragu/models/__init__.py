@@ -1,44 +1,70 @@
-from ragu.models.caching import ResponseCachingMixin
-from ragu.models.decision_client import (
-    DecisionClient,
-    HTTPDecisionClient,
-)
-from ragu.models.embedder import Embedder, EmbedderOpenAI
 from ragu.models.llm import LLM, LLMOpenAI
+from ragu.models.embedder import Embedder, EmbedderOpenAI
 from ragu.models.openai import CachedAsyncOpenAI
 from ragu.models.scorer import Scorer, ScorerOpenAI
+from ragu.models.caching import ResponseCachingMixin
+from ragu.models.typesafe import TypeSafeClient
+from ragu.models.decisions import (
+    ChoiceAnswer,
+    ChoiceOption,
+    ChoiceQuestion,
+    DecisionAnswer,
+    DecisionClient,
+    DecisionQuestion,
+    DecisionResult,
+    DecisionState,
+    PredicateAnswer,
+    PredicateQuestion,
+    RefusalAnswer,
+    ScoreAnswer,
+    ScoreLevel,
+    ScoreQuestion,
+)
 
 __all__ = [
     'LLM',
-    'CachedAsyncOpenAI',
-    'DecisionClient',
-    'EntityDecider',
-    'EntityDecision',
-    'EntityDecisionBatch',
+    'LLMOpenAI',
     'Embedder',
     'EmbedderOpenAI',
-    'FridaEntityDecider',
-    'HTTPDecisionClient',
-    'LLMEntityAlignmentDecider',
-    'LLMOpenAI',
-    'ResponseCachingMixin',
+    'CachedAsyncOpenAI',
     'Scorer',
     'ScorerOpenAI',
-]
-
-_DECISION_NAMES = frozenset((
-    'EntityDecider',
+    'ResponseCachingMixin',
+    'TypeSafeClient',
+    'ChoiceAnswer',
+    'ChoiceOption',
+    'ChoiceQuestion',
+    'DecisionAnswer',
+    'DecisionClient',
+    'DecisionQuestion',
+    'DecisionResult',
+    'DecisionState',
+    'PredicateAnswer',
+    'PredicateQuestion',
+    'RefusalAnswer',
+    'ScoreAnswer',
+    'ScoreLevel',
+    'ScoreQuestion',
+    'BaseEntityDecider',
     'EntityDecision',
     'EntityDecisionBatch',
-    'FridaEntityDecider',
+    'EntityDecider',
+    'LLMEntityAlignmentDecider',
+]
+
+_DECIDER_NAMES = frozenset((
+    'BaseEntityDecider',
+    'EntityDecision',
+    'EntityDecisionBatch',
+    'EntityDecider',
     'LLMEntityAlignmentDecider',
 ))
 
 
 def __getattr__(name):
-    if name in _DECISION_NAMES:
-        # Deferred: ``ragu.models.decisions`` imports ``ragu.common.base``, which
+    if name in _DECIDER_NAMES:
+        # Deferred: ``ragu.models.entity_deciders`` imports ``ragu.common.base``, which
         # re-enters this package while ``ragu.common.base`` is still initializing.
-        from ragu.models import decisions
-        return getattr(decisions, name)
+        from ragu.models import entity_deciders
+        return getattr(entity_deciders, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
