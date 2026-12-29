@@ -31,12 +31,19 @@ Abstract interface for chunkers.
 - Purpose: standardizes `split(documents) -> list[Chunk]`.
 - Used by: `KnowledgeGraph` and `InMemoryGraphBuilder`.
 
+`split()` and `__call__()` accept a single string or a `Sequence[str]`, including
+lists and tuples. `a_split()` also accepts `Document` instances and mixed
+sequences of strings and documents. All methods return `list[Chunk]`.
+
 ### SimpleChunker
 
 Sentence-aware fixed-size chunker.
 
 - Purpose: split text by `razdel.sentenize`, then merge sentences until `max_chunk_size` characters.
 - Important parameters: `max_chunk_size`, `overlap`.
+- The character limit includes overlap. Oversized sentences are split at word
+  boundaries, with character splitting for words that exceed the available space.
+  The size must be positive and `0 <= overlap < max_chunk_size`.
 
 ```python
 import asyncio
@@ -63,6 +70,9 @@ Sentence-transformer based semantic splitter.
 
 - Purpose: split by sentence boundaries and recursively separate less similar sentence spans.
 - Important parameters: `model_name`, `max_chunk_size`, `device`.
+- The token budget includes special tokens. A sentence that exceeds it is split
+  at word boundaries, falling back to Unicode character boundaries for long words.
+  A budget that cannot fit any text prefix with its special tokens raises `ValueError`.
 - External dependency: `sentence_transformers`.
 
 ```python
@@ -118,6 +128,23 @@ async def main():
 
 asyncio.run(main())
 ```
+
+### MarkdownChunker, RecursiveMarkdownChunker, SemanticMarkdownChunker
+
+Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonkie` and `markdown-it-py`; the semantic one also `sentence-transformers`).
+
+- Tables, display formulas, code and images are cut out of the text into `TableChunk`, `FormulaChunk`, `CodeChunk` and `ImageChunk`.
+- Inline code remains literal text within its Markdown block; formulas, tables and image examples inside it are not extracted as objects. Unmatched backticks do not shield objects in a following heading, list item or paragraph.
+- The rest is divided into sections by `#` / `##` headings and split by chonkie `RecursiveChunker` or `SemanticChunker` into `TextChunk`.
+- `metadata`: `document_title` and `section`; objects also get `caption` (from `structured_content.json`) and `description`.
+- `to_embed()` returns the text for the embedding model, `to_llm()` the text for the answer context.
+- Chunks keep the document order: text is split independently before and after each object.
+- `split()` writes a placeholder `description`; `await a_split()` with `llm=` generates it with the model (images are sent as pictures).
+- Local images attached during `a_split()` must resolve inside the document folder, including symlink targets; paths outside it raise `ValueError`. Missing images use a text-only request.
+- `Document.from_mineru(folder)` loads `markdown.md` and `structured_content.json`.
+  Generate these files with the standalone [preprocessing tool](../../tools/preprocess/README.md);
+
+Example: [`examples/preprocessing/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
 
 ## Data Flow
 
@@ -213,6 +240,8 @@ External:
 - `tqdm`
 - `nltk`
 - `numpy`
+- `chonkie`
+- `markdown-it-py`
 - optional `sentence_transformers`
 - optional `smart_chunker`
 
@@ -222,3 +251,20 @@ External:
 - `doc_id` is currently derived from the whole document hash inside chunkers.
 - `SimpleChunker.max_chunk_size` is measured in characters, not tokens.
 - Semantic chunkers load local ML models and may require GPU-compatible configuration.
+
+### Typed chunk persistence
+
+`Chunk.to_dict()` / `Chunk.from_dict()` preserve the chunk ID, concrete type,
+source references and metadata. Untyped legacy records load as `Chunk`.
+Markdown object IDs depend on the document, object type and content; identical objects in one document share an ID.
+`BaseChunker.a_split(documents)` provides the async pipeline entry point.
+Its default implementation delegates string batches to `split()`. It splits
+`Document` inputs individually and preserves their document IDs; subclasses
+override it when they need asynchronous operations, such as LLM calls.
+The graph filters previously processed documents before calling the chunker;
+chunkers do not accept or manage storage identifiers.
+Public document and chunk types and Markdown chunkers are exported from
+`ragu.chunker` and `ragu`.
+
+For tables and formulas represented as graph entities, see
+[table and formula metanodes](../graph/README.md#table-and-formula-metanodes).

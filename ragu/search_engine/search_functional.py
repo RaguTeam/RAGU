@@ -1,9 +1,10 @@
 # Based on https://github.com/gusye1234/nano-graphrag/blob/main/nano_graphrag/
 
+from graphlib import TopologicalSorter
 from typing import Any, Callable, Dict, List, Sequence, TypeVar
 
 from ragu.chunker.types import Chunk
-from ragu.common.prompts.default_models import SubQuery
+from ragu.common.prompts.default_models import QueryPlan, SubQuery
 from ragu.graph.knowledge_graph import KnowledgeGraph
 from ragu.graph.types import Entity, Community, CommunitySummary, Relation
 from ragu.models.scorer import Scorer
@@ -122,6 +123,11 @@ async def _find_most_related_text_unit_from_entities(
 
     all_text_units_lookup: Dict[str, Dict[str, Any]] = {}
     for index, (seed_id, this_text_units, this_edges) in enumerate(zip(seed_ids, chunks_id, grouped_relations)):
+        this_text_units = list(this_text_units)
+        for edge in this_edges:
+            neighbor_id = edge.object_id if edge.subject_id == seed_id else edge.subject_id
+            if neighbor_id.startswith("meta-"):
+                this_text_units.extend(neighbor_chunks.get(neighbor_id, []))
         for c_id in this_text_units:
             if c_id in all_text_units_lookup:
                 continue
@@ -157,7 +163,7 @@ async def _find_most_related_text_unit_from_entities(
         all_text_units, key=lambda x: (x["order"], -x["relation_counts"])
     )
     return [
-        Chunk(**chunk_data)
+        Chunk.from_dict(chunk_data, chunk["id"])
         for chunk in chunks
         if (chunk_data := chunk["data"]) is not None
     ]
@@ -259,20 +265,10 @@ def _topological_sort(subqueries: List[SubQuery]) -> List[SubQuery]:
 
     :param subqueries: Query-plan nodes keyed by their ``id`` fields.
     :return: Topologically ordered subquery list.
+    :raises ValueError: If the plan is empty, ids are duplicated, or dependencies
+        reference unknown ids or contain a cycle.
     """
-    by_id = {q.id: q for q in subqueries}
-    visited = set()
-    ordered: List[SubQuery] = []
-
-    def visit(q: SubQuery) -> None:
-        if q.id in visited:
-            return
-        for dep in q.depends_on:
-            visit(by_id[dep])
-        visited.add(q.id)
-        ordered.append(q)
-
-    for q in subqueries:
-        visit(q)
-
-    return ordered
+    plan = QueryPlan(subqueries=subqueries)
+    by_id = {subquery.id: subquery for subquery in plan.subqueries}
+    graph = {subquery.id: subquery.depends_on for subquery in plan.subqueries}
+    return [by_id[subquery_id] for subquery_id in TopologicalSorter(graph).static_order()]

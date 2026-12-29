@@ -19,7 +19,16 @@
 
 ## Communication Language
 
-Reply to the user in the language they used (English, Russian, or any other). **Code comments must always be in English** regardless. Log messages and user-facing documentation match the user's language.
+Reply to the user in the language they used (English, Russian, or any other).
+
+**Write repository content in English**, regardless of the conversation language.
+This includes all README files, documentation, code comments, docstrings, log
+messages, CLI help, error messages, and other interface text. Do not translate
+these into the user's language just because the conversation uses it.
+
+Explicit translations (such as `docs/ru/`), localized prompts, and non-English
+input or expected output used in examples and tests retain their intended
+language. Keep bilingual documentation synchronized as described below.
 
 ---
 
@@ -43,6 +52,13 @@ Query -> SearchEngine.a_search() -> retrieval context
 ```
 
 The full public API is re-exported from `ragu/__init__.py`. Top-level subpackages: `chunker`, `common`, `graph`, `models`, `search_engine`, `storage`, `triplet`, `utils`.
+
+`ragu/api/` is a FastAPI service that serves a **prebuilt** graph over HTTP (it never builds one). It ships inside the wheel behind the `api` extra and is documented in `docs/{en,ru}/api.md`; deployment and package internals live in `ragu/api/README.md`. `tests/api/` opens with `pytest.importorskip("fastapi")`, so the `api` extra has to be installed for it to run at all:
+
+```bash
+uv sync --extra api --extra test
+pytest tests/api
+```
 
 ---
 
@@ -88,12 +104,12 @@ After modifying code, the agent **must**:
 | Change | Canonical home |
 |---|---|
 | NEREL entity/relation types | `docs/{en,ru}/ontology.md` (+ `ragu/triplet/types.py`) |
-| RAGU-lm prompts/examples | `docs/{en,ru}/ragu_lm.md` |
 | Conceptual workflow, search strategies | `docs/{en,ru}/ragu_components.md` |
 | New prompt (name + schema) | `DEFAULT_PROMPT_TEMPLATES` (rule 3) + table in `ragu/common/prompts/README.md` |
 | `Settings` field / token limit | `ragu/common/README.md` (+ serialization list if user-configurable) |
 | `CachedAsyncOpenAI` / `LLMOpenAI` / `EmbedderOpenAI` parameter | `ragu/models/README.md` |
 | Chunker / builder / extractor / search engine | matching `ragu/<sub>/README.md` + re-export |
+| HTTP route, `RAGU_API_*` setting, error code | `docs/{en,ru}/api.md` (deployment: `ragu/api/README.md`) |
 | Storage adapter | `ragu/storage/<sub>/README.md` |
 | Public symbol | `ragu/__init__.py` (+ subpackage `__init__.py`) |
 

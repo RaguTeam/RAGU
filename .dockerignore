@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!ragu/
+**/__pycache__/
+**/*.pyc

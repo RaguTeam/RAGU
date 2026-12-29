@@ -13,7 +13,11 @@ query vector -> vector storage -> EmbeddingHit -> graph/KV resolution
 
 ## Overview
 
-The module exists to keep `KnowledgeGraph` independent from a specific backend. RAGU ships local file backends for development — NetworkX/GML for the graph, JSON for key-value, Nano for vectors — and server-backed alternatives for scale: Neo4j for the graph, Qdrant for dense and hybrid retrieval.
+The module exists to keep `KnowledgeGraph` independent from a specific backend.
+Graph storage options include the default NetworkX/GML backend, embedded
+LadybugDB, and server-backed Neo4j. JSON provides local key-value storage;
+NanoVectorDB provides local dense vectors, while Qdrant supports dense and hybrid
+retrieval.
 
 ## Key Components
 
@@ -268,6 +272,12 @@ with tempfile.TemporaryDirectory() as directory:
     storage = NetworkXStorage(f"{directory}/kg.gml", node_cls=Entity, edge_cls=Relation)
     print(storage)
 ```
+
+### LadybugGraphStorage
+
+Embedded LadybugDB graph backend with persistent multigraph storage, async queries
+and batched writes. It reconstructs the configured node and edge classes from
+stored JSON payloads. See [configuration and usage](graph_storage_adapters/README.md#ladybuggraphstorage).
 
 ### JsonKVStorage
 
@@ -567,6 +577,8 @@ Internal:
 External:
 
 - `networkx`
+- `ladybug`
+- `neo4j`
 - `qdrant-client`
 - `numpy`
 - `pydantic`
