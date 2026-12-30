@@ -34,6 +34,7 @@ from ragu.search_engine.naive_search import (
     NaiveSearchResult,
     NaiveSearchRetrieve,
 )
+from ragu.search_engine.query_plan import QueryPlanRetrieve
 
 
 def build_client(missing: str = "", **overrides) -> TestClient:
@@ -485,6 +486,39 @@ class TestResponseConversion:
         )
         assert len(sources) == 1
 
+    def test_combined_plan_retrieval_exposes_child_sources_without_answer_context(self):
+        shared = make_retrieval("shared evidence")
+        answers = {
+            "q1": SearchEngineResponse(query="a", response="answer a", retrieval=shared),
+            "q2": SearchEngineResponse(
+                query="b", response="answer b",
+                retrieval=make_retrieval("shared evidence", "branch evidence"),
+            ),
+        }
+        retrieval = QueryPlanRetrieve(query="original", result=answers)
+        # Streaming reads sources directly from the combined retrieval.
+        sources = extract_sources(retrieval)
+        assert [source.content for source in sources] == ["shared evidence", "branch evidence"]
+        assert all(source.type == "chunk" for source in sources)
+
+        _, response_sources, subqueries = to_outcome(
+            SearchEngineResponse(
+                query="original", response="complete answer", retrieval=retrieval, payload=answers,
+            ),
+            used_query_plan=True,
+        )
+        assert response_sources == sources
+        assert [subquery.answer for subquery in subqueries] == ["answer a", "answer b"]
+
+    def test_combined_plan_without_evidence_does_not_report_answers_as_sources(self):
+        answers = {
+            "q1": SearchEngineResponse(
+                query="a", response="ungrounded answer",
+                retrieval=NaiveSearchRetrieve(query="a", result=NaiveSearchResult()),
+            ),
+        }
+        assert extract_sources(QueryPlanRetrieve(query="original", result=answers)) == []
+
     def test_an_empty_sink_still_reports_the_subquery_evidence(self):
         # An empty sink retrieval used to make the whole request a 409 even when
         # the branches had retrieved plenty.
@@ -522,6 +556,8 @@ class TestEngineInvocation:
             self.calls = []
             self.retrievals = []
             self.llm = object()
+            self.prompts = {}
+            self.truncation = object()
             self.result = NaiveSearchResult(chunks=[make_chunk("text")], scores=[0.5])
 
         async def batch_query(self, queries, params=None):
@@ -1033,6 +1069,8 @@ class TestRecordingEngine:
 
         class Child:
             llm = object()
+            prompts = {}
+            truncation = object()
 
             async def batch_search(self, queries, params=None):
                 if fail:
@@ -1044,9 +1082,10 @@ class TestRecordingEngine:
 
         return RecordingEngine(Child(), "local")
 
-    async def test_a_successful_child_reports_ok(self):
+    @pytest.mark.parametrize("method", ["batch_search", "search", "batch_query", "query"])
+    async def test_a_successful_child_reports_ok(self, method):
         child = self.make_child()
-        await child.batch_search(["q"])
+        await getattr(child, method)(["q"] if method.startswith("batch_") else "q")
         report = child.report()
         assert (report.ok, report.error, report.mode) == (True, None, "local")
 
@@ -1077,6 +1116,8 @@ class TestMixDegradation:
     class WorkingChild:
         def __init__(self, llm):
             self.llm = llm
+            self.prompts = {}
+            self.truncation = object()
 
         async def batch_search(self, queries, params=None):
             return [
@@ -1095,6 +1136,8 @@ class TestMixDegradation:
     class FailingChild:
         def __init__(self, llm):
             self.llm = llm
+            self.prompts = {}
+            self.truncation = object()
 
         async def batch_search(self, queries, params=None):
             raise RuntimeError("entity vector store unreachable")
@@ -1408,6 +1451,8 @@ class TestLanguagePerRequest:
                 self.mode = mode
                 self.language = language
                 self.llm = object()
+                self.prompts = {}
+                self.truncation = object()
                 built.append((mode, language))
 
             async def batch_query(self, queries, params=None):

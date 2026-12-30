@@ -187,9 +187,29 @@ print(len(mix.engines))
 
 Wraps any search engine and decomposes a complex query into dependent subqueries: each subquery is executed via the wrapped engine, intermediate answers are fed into subsequent subqueries, and the partial answers are synthesized into a final response. Useful for multi-hop questions that no single retrieval strategy can answer directly.
 
-`stream_query()` is supported when the wrapped engine supports it. Dependency
-subqueries are executed normally so their complete answers can be used for
-rewriting; only the final sink subquery answer is streamed.
+All plans are validated before any subquery is executed. Empty plans, duplicate
+subquery IDs, unknown dependencies, and cycles raise `ValueError` in both batch
+and streaming calls. Independent terminal subqueries are allowed: final
+generation answers the **original question** using all completed subquery answers,
+rather than selecting one terminal answer.
+
+`query()` / `batch_query()` return a `SearchEngineResponse` with a
+`QueryPlanRetrieve` in `retrieval`. Its `result` maps each subquery ID to the full
+child `SearchEngineResponse`, including that subquery's retrieval and metadata.
+The same mapping remains available in the final response's `payload`.
+
+`stream_query()` executes all subqueries normally and streams only the final
+synthesis through the shared LLM's `stream_chat_completion()`. It requires LLM
+streaming support; the wrapped engine itself does not need `stream_query()`.
+Each event carries the combined `QueryPlanRetrieve` and a `payload` containing
+`answers` (all completed subquery responses) and `plan` (the validated plan).
+
+The planner inherits the wrapped engine's tokenizer, context token budget, and
+answer language (falling back to `Settings.language` if the engine has no language
+attribute). The synthesis evidence is truncated to that context budget; complete
+subquery responses remain available in `retrieval.result` and `payload`.
+Final synthesis adds one LLM completion per original question, batched across
+`batch_query()` inputs. Customize it with `update_prompt("query_plan_synthesis", ...)`.
 
 ```python
 from ragu import BuilderArguments, KnowledgeGraph, NaiveSearchEngine, QueryPlanEngine

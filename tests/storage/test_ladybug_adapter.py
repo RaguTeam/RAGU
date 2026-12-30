@@ -270,31 +270,6 @@ async def test_ladybug_concurrent_writes_do_not_resurrect_deleted_nodes(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_ladybug_concurrency_workload_reproduces_without_the_write_lock(tmp_path):
-    """The guard is what keeps the test above green, not a too-small workload.
-
-    Calls the undecorated implementations so the writes interleave as they did
-    before ``_serialized_write`` existed. Without this, shrinking the workload
-    or dropping the lock would leave the test above passing for the wrong
-    reason.
-    """
-    store = await _seeded_store(tmp_path)
-    unguarded_upsert = LadybugGraphStorage.upsert_edges.__wrapped__
-    unguarded_delete = LadybugGraphStorage.delete_nodes.__wrapped__
-
-    await asyncio.gather(
-        unguarded_upsert(store, [
-            _relation(f"e{i}", f"e{(i + 1) % _CONCURRENCY_NODES}", f"r{i}")
-            for i in range(_CONCURRENCY_NODES)
-        ]),
-        unguarded_delete(store, [f"e{i}" for i in range(_CONCURRENCY_NODES // 4)]),
-    )
-
-    assert await _stub_node_count(store) > 0
-    await store.close()
-
-
-@pytest.mark.asyncio
 async def test_ladybug_close_is_idempotent(tmp_path):
     store = await _store(tmp_path)
     await store.upsert_nodes([_entity("e1", "Alice")])

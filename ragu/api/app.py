@@ -2,12 +2,14 @@
 FastAPI application factory.
 """
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from ragu import __version__
 from ragu.api.backends import build_backend
 from ragu.api.backends.base import SearchBackend
 from ragu.api.config import ServiceSettings
@@ -36,7 +38,7 @@ def create_app(
     settings = settings or ServiceSettings()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.startup_error = None
         app.state.backend = backend or build_backend(settings)
@@ -54,7 +56,7 @@ def create_app(
     app = FastAPI(
         title="RAGU Search Service",
         description="Graph-RAG search over a prebuilt knowledge graph: global, local and naive modes.",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
 

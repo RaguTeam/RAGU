@@ -31,12 +31,19 @@ Abstract interface for chunkers.
 - Purpose: standardizes `split(documents) -> list[Chunk]`.
 - Used by: `KnowledgeGraph` and `InMemoryGraphBuilder`.
 
+`split()` and `__call__()` accept a single string or a `Sequence[str]`, including
+lists and tuples. `a_split()` also accepts `Document` instances and mixed
+sequences of strings and documents. All methods return `list[Chunk]`.
+
 ### SimpleChunker
 
 Sentence-aware fixed-size chunker.
 
 - Purpose: split text by `razdel.sentenize`, then merge sentences until `max_chunk_size` characters.
 - Important parameters: `max_chunk_size`, `overlap`.
+- The character limit includes overlap. Oversized sentences are split at word
+  boundaries, with character splitting for words that exceed the available space.
+  The size must be positive and `0 <= overlap < max_chunk_size`.
 
 ```python
 import asyncio
@@ -63,6 +70,9 @@ Sentence-transformer based semantic splitter.
 
 - Purpose: split by sentence boundaries and recursively separate less similar sentence spans.
 - Important parameters: `model_name`, `max_chunk_size`, `device`.
+- The token budget includes special tokens. A sentence that exceeds it is split
+  at word boundaries, falling back to Unicode character boundaries for long words.
+  A budget that cannot fit any text prefix with its special tokens raises `ValueError`.
 - External dependency: `sentence_transformers`.
 
 ```python
@@ -121,9 +131,10 @@ asyncio.run(main())
 
 ### MarkdownChunker, RecursiveMarkdownChunker, SemanticMarkdownChunker
 
-Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonkie`; the semantic one also `sentence-transformers`).
+Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonkie` and `markdown-it-py`; the semantic one also `sentence-transformers`).
 
 - Tables, display formulas, code and images are cut out of the text into `TableChunk`, `FormulaChunk`, `CodeChunk` and `ImageChunk`.
+- Inline code remains literal text within its Markdown block; formulas, tables and image examples inside it are not extracted as objects. Unmatched backticks do not shield objects in a following heading, list item or paragraph.
 - The rest is divided into sections by `#` / `##` headings and split by chonkie `RecursiveChunker` or `SemanticChunker` into `TextChunk`.
 - `metadata`: `document_title` and `section`; objects also get `caption` (from `structured_content.json`) and `description`.
 - `to_embed()` returns the text for the embedding model, `to_llm()` the text for the answer context.
@@ -131,8 +142,9 @@ Chunkers for MinerU Markdown in `ragu.chunker.markdown_chunkers` (require `chonk
 - `split()` writes a placeholder `description`; `await a_split()` with `llm=` generates it with the model (images are sent as pictures).
 - Local images attached during `a_split()` must resolve inside the document folder, including symlink targets; paths outside it raise `ValueError`. Missing images use a text-only request.
 - `Document.from_mineru(folder)` loads `markdown.md` and `structured_content.json`.
+  Generate these files with the standalone [preprocessing tool](../../tools/preprocess/README.md);
 
-Example: [`examples/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
+Example: [`examples/preprocessing/markdown_chunking_example.ipynb`](../../examples/preprocessing/markdown_chunking_example.ipynb).
 
 ## Data Flow
 
@@ -228,6 +240,8 @@ External:
 - `tqdm`
 - `nltk`
 - `numpy`
+- `chonkie`
+- `markdown-it-py`
 - optional `sentence_transformers`
 - optional `smart_chunker`
 

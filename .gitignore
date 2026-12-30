@@ -102,6 +102,7 @@ ipython_config.py
 # UV
 #   Generate the lock file locally when developing the library.
 uv.lock
+!tools/preprocess/uv.lock
 
 # poetry
 #   Similar to Pipfile.lock, it is generally recommended to include poetry.lock in version control.
@@ -189,3 +190,4 @@ cache/
 
 # MinerU parsing result
 examples/data/md/result/
+examples/data/md/result_pdf/

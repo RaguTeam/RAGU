@@ -35,6 +35,7 @@ in producing well-structured, interpretable results.
 """
 
 import logging
+from graphlib import CycleError, TopologicalSorter
 from typing import List, Optional, Literal
 
 from pydantic import (
@@ -177,7 +178,30 @@ class SubQuery(BaseModel):
     )
 
 class QueryPlan(BaseModel):
-    subqueries: List[SubQuery] = Field(..., description="List of decomposed subqueries forming a DAG")
+    subqueries: List[SubQuery] = Field(
+        ..., min_length=1, description="Non-empty list of decomposed subqueries forming a DAG"
+    )
+
+    @model_validator(mode="after")
+    def _validate_dependencies(self) -> "QueryPlan":
+        ids = [subquery.id for subquery in self.subqueries]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Query plan subquery ids must be unique")
+
+        unknown = {
+            dependency
+            for subquery in self.subqueries
+            for dependency in subquery.depends_on
+        } - set(ids)
+        if unknown:
+            raise ValueError(f"Query plan references unknown subquery ids: {', '.join(sorted(unknown))}")
+
+        graph = {subquery.id: subquery.depends_on for subquery in self.subqueries}
+        try:
+            TopologicalSorter(graph).prepare()
+        except CycleError as error:
+            raise ValueError("Query plan dependencies contain a cycle") from error
+        return self
 
 class RewriteQuery(BaseModel):
     query: str = Field(..., description="Rewritten query that is self-contained and explicit")

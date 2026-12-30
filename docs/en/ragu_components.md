@@ -37,6 +37,14 @@
 
 ## Introduction to the Knowledge Graph Construction Methodology
 
+### Document preparation
+
+Convert PDFs, images and Office documents before graph construction with the
+standalone [MinerU preprocessing tool](../../tools/preprocess/README.md).
+It has its own Python 3.11+ environment and a locked MinerU version. The RAGU
+package supports Python 3.10+ and does not install MinerU. Its Markdown chunkers
+and `Document.from_mineru(folder)` read the generated files without the SDK.
+
 ### 1. Text Chunking
 
 To make processing more efficient, the input text corpus is divided into small fragments.
@@ -298,7 +306,7 @@ client = CachedAsyncOpenAI(
 #     api_key="dummy-api-token",
 #     rate_max_simultaneous=20,
 #     rate_max_per_minute=500,
-#     embed_timeout=60.0,
+#     timeout=60.0,
 # )
 
 llm = LLMOpenAI(
@@ -424,6 +432,14 @@ print(result.response)
 
 `QueryPlanEngine` wraps any search engine and decomposes complex questions into dependent subqueries before producing the final answer.
 
+After executing all subqueries, it synthesizes an answer to the **original
+question** from the intermediate answers, including independent branches.
+`stream_query()` streams this final synthesis after the complete plan has run.
+Empty plans, duplicate IDs, unknown dependencies, and cycles raise `ValueError`
+before any subquery executes. The wrapper inherits the child engine's tokenizer
+and context budget. See the [query engine reference](../../ragu/search_engine/README.md#queryplanengine)
+for the combined retrieval container, streaming metadata, and synthesis prompt.
+
 ```python
 from ragu.search_engine import QueryPlanEngine
 
@@ -507,3 +523,8 @@ templates render chunks before and after the object as plain text blocks,
 without JSON serialization.
 Both retain `RelationsExtractionModel`. See the
 [prompt constants and template parameters](../../ragu/common/prompts/README.md#table-and-formula-relation-prompts).
+
+
+### Typed decisions
+
+Typed decisions about one state are available through the `DecisionClient` protocol, implemented by `CachedAsyncOpenAI` (OpenAI) and `TypeSafeClient` (TypeSafe/OpenRouter Jev). Questions can combine predicates, choices and ordered score rubrics. See the [model layer reference](../../ragu/models/README.md#decisions-typed-questions-about-one-state) for the canonical usage example, configuration and error semantics.

@@ -33,12 +33,13 @@ Usage
 
 3. Run::
 
-       python examples/local_embedder_with_short_context.py
+       python examples/models/local_embedder_with_short_context.py
 """
 
 from argparse import ArgumentParser
 import asyncio
 import os
+from pathlib import Path
 
 from ragu import (
     ArtifactsExtractorLLM,
@@ -55,6 +56,9 @@ from ragu.models.openai import CachedAsyncOpenAI
 from ragu.utils.ragu_utils import read_text_from_files
 
 
+EXAMPLES_DIR = Path(__file__).resolve().parents[1]
+
+
 async def main():
     parser = ArgumentParser()
     parser.add_argument("--lang", dest="language", type=str, required=False, default="ru",
@@ -64,7 +68,9 @@ async def main():
 
     # ── Global settings ─────────────────────────────────────────────
     Settings.language = "russian" if args.language.startswith("ru") else "english"
-    Settings.storage_folder = "ragu_working_dir/local_embedder_example_" + Settings.language
+    Settings.storage_folder = str(
+        EXAMPLES_DIR.parent / "ragu_working_dir" / f"local_embedder_example_{Settings.language}"
+    )
 
     # Configure token limits and tokenizer for the local embedder.
     # These defaults are used by EmbedderOpenAI unless overridden per-instance.
@@ -79,7 +85,8 @@ async def main():
     Settings.tokenizer_embedder_name = os.getenv("EMBEDDER_MODEL_NAME")
 
     # ── Load documents ──────────────────────────────────────────────
-    docs = read_text_from_files("examples/data/ru" if args.language.startswith("ru") else "examples/data/en")
+    data_dir = EXAMPLES_DIR / "data" / ("ru" if args.language.startswith("ru") else "en")
+    docs = read_text_from_files(data_dir)
 
     chunker = SimpleChunker(max_chunk_size=1000)
 

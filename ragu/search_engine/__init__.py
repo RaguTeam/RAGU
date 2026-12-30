@@ -15,4 +15,4 @@ from ragu.search_engine.naive_search import (
     NaiveSearchEngine,
     NaiveSearchRetrieve
 )
-from ragu.search_engine.query_plan import QueryPlanEngine
+from ragu.search_engine.query_plan import QueryPlanEngine, QueryPlanRetrieve

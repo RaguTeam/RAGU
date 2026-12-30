@@ -31,12 +31,12 @@ Usage
 2. Ask a question (answer generation, needs an LM endpoint)::
 
         export OPENAI_BASE_URL="https://..." OPENAI_API_KEY="sk-..." LLM_MODEL_NAME="gpt-4o-mini"
-        python examples/generate_answer.py \
+        python examples/search/generate_answer.py \
             --index /path/to/index --engine local naive "What is skin cancer?"
 
 3. Retrieval-only debugging (no LLM needed; scores and contexts are logged)::
 
-        python examples/generate_answer.py \
+        python examples/search/generate_answer.py \
             --index /path/to/index --engine local --no-llm "Что такое рак кожи?"
 
 4. Interactive REPL: omit the question argument.

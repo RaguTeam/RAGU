@@ -6,6 +6,7 @@ any change in the service (see the spec, "Per-route policy").
 """
 
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -45,7 +46,7 @@ from ragu.api.models import (
 
 router = APIRouter()
 
-SEARCH_RESPONSES = {
+SEARCH_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: {
         "model": ErrorResponse,
         "description": "Capability unavailable for this graph",
@@ -421,7 +422,7 @@ async def _stream(mode: SearchMode, payload: Any, backend: SearchBackend) -> Res
     # is checked while a status code can still carry it.
     backend.require_capability(mode)
 
-    async def events():
+    async def events() -> AsyncIterator[str]:
         async for event in backend.stream(call):
             yield _sse(event)
 

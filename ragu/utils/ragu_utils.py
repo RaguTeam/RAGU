@@ -210,7 +210,7 @@ def serialize(obj: Any) -> Any:
         return {
             k: serialize(v)
             for k, v in vars(obj).items()
-            if not k.startswith("_")  # опционально
+            if not k.startswith("_")
         }
 
     if hasattr(obj, "__slots__"):

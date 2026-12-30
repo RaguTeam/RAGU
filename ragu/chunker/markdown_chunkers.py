@@ -1,6 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+import re
 from typing import Any
+
+from markdown_it import MarkdownIt
 
 from chonkie import (
     BaseChunker as
@@ -197,8 +200,18 @@ class MarkdownChunker(BaseChunker, RaguGenerativeModule):
         # Code goes first so that "#" and "$$" inside it are ignored; formulas are searched with code and tables masked.
         parsed = self.chef.parse(text + "\n")
         code = resolve(_code_spans(parsed, text))
-        blocks = resolve(code + _table_spans(parsed, text, code))
-        return resolve(blocks + _formula_spans(text, blocks) + _image_spans(parsed, text))
+        inline = _inline_code_spans(text, code)
+        shielded = mask(text, inline)
+        if inline:
+            parsed = self.chef.parse(shielded + "\n")
+        tables = _table_spans(parsed, shielded, code)
+        for table in tables:
+            table.content = text[table.start:table.end].strip()
+        blocks = resolve(code + tables)
+        formulas = _formula_spans(shielded, blocks)
+        for formula in formulas:
+            formula.content = text[formula.start + 2:formula.end - 2].strip()
+        return resolve(blocks + formulas + _image_spans(parsed, text))
 
 
 class RecursiveMarkdownChunker(MarkdownChunker):
@@ -266,7 +279,50 @@ def _code_spans(parsed: MarkdownDocument, text: str) -> list[Span]:
         Span(block.start_index, min(block.end_index, len(text)), CodeChunk, block.content,
              {"language": block.language} if block.language else {})
         for block in parsed.code
+        if "\n" in text[block.start_index:block.end_index]
+        and re.fullmatch(
+            r"[ \t]*(?:(?:>[ \t]*)|(?:(?:[-+*]|\d+[.)])[ \t]+))*",
+            text[text.rfind("\n", 0, block.start_index) + 1:block.start_index],
+        )
     ]
+
+
+def _inline_code_spans(text: str, code: list[Span]) -> list[Span]:
+    """Protect equal-length backtick runs within their Markdown inline block."""
+    if "`" not in text:
+        return []
+    line_offsets = [0, *(match.end() for match in re.finditer(r"\r\n?|\n", text))]
+    if line_offsets[-1] != len(text):
+        line_offsets.append(len(text))
+
+    spans: list[Span] = []
+    backticks = re.compile(r"`+")
+    for token in MarkdownIt("commonmark").enable("table").parse(text):
+        if token.type != "inline" or token.map is None:
+            continue
+        start, end = (line_offsets[line] for line in token.map)
+        runs = [
+            match for match in backticks.finditer(text, start, end)
+            if not any(block.start <= match.start() < block.end for block in code)
+        ]
+        index = 0
+        while index < len(runs):
+            opening = runs[index]
+            position = opening.start()
+            while position > 0 and text[position - 1] == "\\":
+                position -= 1
+            if (opening.start() - position) % 2:
+                index += 1
+                continue
+            end_index = next((candidate for candidate in range(index + 1, len(runs))
+                              if len(opening.group()) == len(runs[candidate].group())), None)
+            if end_index is None:
+                index += 1
+                continue
+            closing = runs[end_index]
+            spans.append(Span(opening.start(), closing.end(), TextChunk, text[opening.start():closing.end()]))
+            index = end_index + 1
+    return spans
 
 
 def _table_spans(parsed: MarkdownDocument, text: str, code: list[Span]) -> list[Span]:

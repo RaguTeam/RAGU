@@ -8,7 +8,7 @@
   driven by a pluggable `BaseEntityDecider` — `EntityDecider` for
   Jev-compatible decision models, `LLMEntityAlignmentDecider` for a generic
   LLM. `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`,
-  `EntityDecider`, and `LLMEntityAlignmentDecider` are re-exported from
+  and `LLMEntityAlignmentDecider` are re-exported from
   `ragu` and `ragu.models`.
 - `EntityAligner` can rewrite merged entity names and descriptions with an
   LLM (`llm` + `use_llm_merge=True`): every merged component is summarized
@@ -36,11 +36,6 @@
   decider is `EntityDecider`, the abstract base is `BaseEntityDecider`, and the
   instruction templates are `RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE` /
   `EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE`.
-- `mineru` moved from required dependencies to the optional `mineru` extra:
-  `mineru` requires `openai<3` while the base pins `openai>=3.57.0,<4`.
-  The `mineru.parser` import in `ragu/preprocessing/utils.py` is now lazy, so
-  the package imports without `mineru`; MinerU parsing runs in a separate
-  environment.
 - `EntityDecider` now takes a typed `DecisionClient` plus a `model_name`
   instead of the raw dict-protocol HTTP client; the `criteria` parameter is
   removed, and the fork-only `decisions` module moved to
@@ -63,11 +58,67 @@
   imports working.
 
 ### Removed
-- Removed the deprecated compact-model extraction adapter and its four prompts.
-  Use `ArtifactsExtractorLLM` or `TwoStageArtifactsExtractorLLM` instead.
 - Removed `HTTPDecisionClient` and the raw dict decision protocol
   (`ragu.models.decision_client`); use the typed `DecisionClient`
   implementations (`TypeSafeClient`, `CachedAsyncOpenAI.decide`).
+
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- [HTTP search service](docs/en/api.md) via the `api` extra: local, naive,
+  global and mix search, retrieval, batches, SSE streaming and Docker deployment.
+- [Markdown chunkers](ragu/chunker/README.md) with `Document` inputs and typed
+  text, table, formula, code and image chunks, including optional LLM descriptions.
+- [Table and formula metanodes](ragu/graph/README.md#table-and-formula-metanodes)
+  linked to nearby text entities and included in local-search context.
+- Persistent document deduplication before chunking and LLM calls.
+- [LadybugGraphStorage](ragu/storage/graph_storage_adapters/README.md#ladybuggraphstorage)
+  as an embedded graph storage backend.
+- [Typed Decisions clients](ragu/models/README.md#questions-and-answers) for
+  TypeSafe/Jev, OpenRouter and OpenAI.
+- [Standalone MinerU preprocessing CLI](tools/preprocess/README.md), with its own
+  environment, lockfile and CPU/GPU server configurations. Requires Python
+  **3.11–3.14** and matching MinerU **4.2.3** client/server versions.
+
+### Changed
+
+- `QueryPlanEngine` synthesizes the final answer from all completed subqueries;
+  streaming emits the final synthesis.
+- **Breaking:** `QueryPlanEngine` responses now expose `QueryPlanRetrieve`
+  instead of the terminal child engine's retrieval. Its `result` is a mapping
+  of subquery IDs to responses; consumers of the previous result shape must
+  adapt. `payload` retains the subquery-ID mapping.
+- **Breaking (behavior):** `CachedAsyncOpenAI.embed_timeout` now also limits chat,
+  streaming and scoring. Chat requests default to **60 seconds** instead of
+  inheriting the SDK timeout. Set `timeout=None` to inherit the SDK timeout.
+- The core supports Python **3.10–3.14** and reads MinerU results without the SDK.
+- Requires `openai>=3.57.0,<4`; the `local` extra now uses Transformers 5.x.
+- Replaced `diskcache` with `diskcache-community` and `SafeDisk`; unsupported
+  legacy cache records are treated as misses.
+
+### Fixed
+
+- Chunk-size enforcement in `SimpleChunker` and `SemanticTextChunker`, including
+  oversized sentences and overlaps. Semantic splitting uses untruncated token
+  counts and cosine similarity, and skips empty input.
+- Markdown object extraction preserves section boundaries and treats inline-code
+  contents literally.
+- Query plans reject empty plans, duplicate IDs, missing dependencies and cycles.
+- OpenAI SDK 3.x imports no longer depend on private logging attributes; failures
+  while saving debug arguments preserve the original exception.
+
+### Removed
+
+- **Breaking:** `RaguLmArtifactExtractor` and its four registered prompts.
+  Use `ArtifactsExtractorLLM` or `TwoStageArtifactsExtractorLLM` instead.
+
+### Index compatibility
+
+- Existing indexes remain readable without rebuilding. To add table/formula
+  metanodes, re-ingest source documents with a Markdown chunker into a new index.
+  Saved MinerU Markdown/JSON can be reused without repeating conversion.
+
 
 ## [0.1.0] - 2026-09-08
 
@@ -150,6 +201,12 @@
 - Development: the package is type-checked under a `mypy.ini` with
   `disallow_untyped_defs` and `check_untyped_defs`.
 
+### Deprecated
+- `RaguLmArtifactExtractor`, in favour of `TwoStageArtifactsExtractorLLM` and
+  `ArtifactsExtractorLLM`. Constructing it emits a `DeprecationWarning`; it will
+  be removed in a future release. `@deprecated` now works on a class without
+  turning it into a function.
+
 ### Fixed
 - Two-stage extraction discarded the entities of a chunk whenever its relation
   stage produced nothing — and every entity of the batch when the relation call
@@ -213,7 +270,7 @@
 - Added built-in examples and selection strategies for ICL: semantic, BM25, hybrid, and random.
 - Improved OpenAI-compatible server and embedder error handling.
 - Added embedder input auto-truncation and `GlobalSettings` serialization.
-- Fixed query embedding typing in `GraphRetriever`.
+- Fixed query embedding typing in `GraphRetriever` and an awaited coroutine bug in `RaguLmArtifactExtractor`.
 
 ## [0.0.2] - 2026-04-27
 
@@ -229,4 +286,4 @@
 - Reworked the graph builder, index, storage, and model interfaces.
 - Added naive, local, global, and mix search engines with query planning.
 - Added CRUD operations for graph, KV, and vector storage.
-- Added the two-stage extractor, caching, tests, and a prebuilt knowledge graph fixture.
+- Added RAGU-lm prompt support, the two-stage extractor, caching, tests, and a prebuilt knowledge graph fixture.

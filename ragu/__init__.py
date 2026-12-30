@@ -1,4 +1,4 @@
-__version__ = "0.0.5"
+__version__ = "0.2.0"
 
 # Default chunkers
 from ragu.chunker import (
@@ -55,6 +55,7 @@ from ragu.search_engine import (
     MixSearchEngine,
     NaiveSearchEngine,
     QueryPlanEngine,
+    QueryPlanRetrieve,
     SearchEngineStreamEvent,
 )
 
@@ -63,7 +64,6 @@ from ragu.triplet import (
     ArtifactsExtractorLLM,
     TwoStageArtifactsExtractorLLM,
 )
-
 
 __all__ = [
     "__version__",
@@ -79,6 +79,7 @@ __all__ = [
     "MixSearchEngine",
     "NaiveSearchEngine",
     "QueryPlanEngine",
+    "QueryPlanRetrieve",
     "SearchEngineStreamEvent",
     "ArtifactsExtractorLLM",
     "TwoStageArtifactsExtractorLLM",

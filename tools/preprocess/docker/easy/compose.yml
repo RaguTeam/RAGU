@@ -3,7 +3,7 @@ name: MinerU
 
 services:
   mineru-api:
-    image: mineru:light
+    image: mineru:4.2.3-light
     container_name: mineru-api
     restart: always
     ports:
@@ -25,7 +25,7 @@ services:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/v1/health || exit 1"]
 
   mineru-webui:
-    image: mineru:light
+    image: mineru:4.2.3-light
     container_name: mineru-webui
     restart: always
     ports:
