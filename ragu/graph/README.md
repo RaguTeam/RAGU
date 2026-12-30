@@ -65,6 +65,37 @@ Decider configuration (request shape, instruction
 templates) is documented in
 [`ragu/models/README.md`](../models/README.md#entity-alignment-deciders).
 
+Accepted pairs are joined transitively with union-find, so one merged
+component may contain more than two entities. The canonical entity of a
+component is the member referenced by the most source chunks (ties: longer
+name, then alphabetical name, then id); the merged entity keeps the canonical
+id and name, unions `source_chunk_id` and `documents_id` of every member, and
+concatenates their deduplicated descriptions. Relations pointing to merged
+members are rewritten to the canonical id; relations that become self-loops
+are dropped.
+
+With `llm` and `use_llm_merge=True`, an LLM produces the final name and
+description of every merged component: each component is rendered with the
+`entity_merge` prompt (`EntityDescriptionModel`, listing member names and
+their per-entity descriptions) and the whole set is sent as one batch to
+`llm.batch_chat_completion`. A non-empty answer overrides the merged
+`entity_name`/`description`; failed requests keep the deterministic merge.
+`AlignmentReport` exposes `llm_merged_components` and `llm_merge_failures`.
+The prompt is customizable with
+`aligner.update_prompt("entity_merge", instruction)`.
+
+```python
+from ragu.graph.entity_alignment import EntityAligner
+
+aligner = EntityAligner(
+    embedder=embedder,
+    decider=decider,
+    llm=llm,
+    use_llm_merge=True,
+)
+# Pass the aligner to the builder or KnowledgeGraph as entity_aligner=aligner.
+```
+
 ### Entity
 
 Graph node dataclass.

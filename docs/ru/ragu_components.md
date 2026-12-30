@@ -93,6 +93,12 @@ Jev-совместимых decision-моделей или `LLMEntityAlignmentDec
 Форма запроса, калибровка порога и шаблоны инструкций описаны в
 [`ragu/models/README.md`](../../ragu/models/README.md#entity-alignment-deciders).
 
+Принятые пары объединяются транзитивно; канонической становится сущность,
+на которую ссылается больше всего чанков (участники слияния передают ей свои
+чанки и документы), а связи переписываются на неё. При `use_llm_merge=True`
+`EntityAligner` запрашивает у LLM (промпт `entity_merge`) итоговое имя и
+описание каждого слитого компонента.
+
 > Статья: [Chepurova A. et al., 2024](https://aclanthology.org/2024.textgraphs-1.5.pdf).
 
 ---

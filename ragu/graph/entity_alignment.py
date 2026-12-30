@@ -7,6 +7,7 @@ import numpy as np
 from graspologic_native import hierarchical_leiden
 from tqdm.asyncio import tqdm_asyncio
 
+from ragu.common.base import RaguGenerativeModule
 from ragu.common.global_parameters import Settings
 from ragu.common.prompts import DEFAULT_PROMPT_TEMPLATES
 from ragu.common.prompts.default_models import EntityDescriptionModel
@@ -29,6 +30,8 @@ class AlignmentReport:
     rewritten_relations: int = 0
     dropped_self_loops: int = 0
     decision_calls: int = 0
+    llm_merged_components: int = 0
+    llm_merge_failures: int = 0
 
 
 class _UnionFind:
@@ -52,7 +55,7 @@ class _UnionFind:
             self.parent[left_root] = right_root
 
 
-class EntityAligner(GraphBuilderModule):
+class EntityAligner(RaguGenerativeModule, GraphBuilderModule):
     def __init__(
         self,
         embedder: Embedder,
@@ -68,6 +71,11 @@ class EntityAligner(GraphBuilderModule):
         llm: LLM | None = None,
         use_llm_merge: bool = False,
     ):
+        RaguGenerativeModule.__init__(
+            self,
+            prompts={"entity_merge": DEFAULT_PROMPT_TEMPLATES["entity_merge"]},
+        )
+
         if candidate_top_k < 1:
             raise ValueError("candidate_top_k must be positive")
         if max_candidates_per_entity < 1:
@@ -405,12 +413,23 @@ class EntityAligner(GraphBuilderModule):
     ) -> None:
         if not merged_components:
             return
-        instruction = DEFAULT_PROMPT_TEMPLATES["entity_merge"]
+        assert self.llm is not None, "use_llm_merge requires an LLM client"
+        instruction = self.get_prompt("entity_merge")
         rendered = render(
             instruction.messages,
             entity=[merged for _, merged in merged_components],
             member_names=[
-                [entity.entity_name for entity in component]
+                ", ".join(entity.entity_name for entity in component)
+                for component, _ in merged_components
+            ],
+            members=[
+                [
+                    {
+                        "name": entity.entity_name,
+                        "description": entity.description or "",
+                    }
+                    for entity in component
+                ]
                 for component, _ in merged_components
             ],
             language=Settings.language,
@@ -424,11 +443,13 @@ class EntityAligner(GraphBuilderModule):
         )
         for (_, merged), summary in zip(merged_components, response):
             if summary is None:
+                self.last_report.llm_merge_failures += 1
                 continue
             if summary.entity_name:
                 merged.entity_name = summary.entity_name
             if summary.description:
                 merged.description = summary.description
+            self.last_report.llm_merged_components += 1
 
     @staticmethod
     def _merge_entities(component: list[Entity], canonical: Entity) -> Entity:

@@ -134,6 +134,11 @@ Data:
 Merged entity names: {{ member_names }}
 Merged description: {{ entity.description }}
 
+Individual members:
+{% for member in members %}
+- {{ member.name }}: {{ member.description }}
+{% endfor %}
+
 Choose the most appropriate name for the merged entity among the given ones and rewrite the description as one concise, consistent text without losing distinct facts.
 Provide the answer in the following language: {{ language }}
 Return the result as valid JSON matching the provided schema.

@@ -94,6 +94,11 @@ dense-similarity and n-gram overlap, then judged by a pluggable decider —
 `LLMEntityAlignmentDecider` for a generic LLM. The request shape and
 instruction templates are documented in
 [`ragu/models/README.md`](../../ragu/models/README.md#entity-alignment-deciders).
+Accepted pairs are merged transitively; the canonical entity is the member
+referenced by the most source chunks (merged members contribute their chunks
+and documents), and relations are rewritten to it. With `use_llm_merge=True`
+`EntityAligner` asks an LLM (prompt `entity_merge`) for the final name and
+description of every merged component.
 > Related work: [Chepurova A. et al., 2024](https://aclanthology.org/2024.textgraphs-1.5.pdf).
 
 ---

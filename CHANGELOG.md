@@ -10,6 +10,14 @@
   LLM. `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`,
   `EntityDecider`, and `LLMEntityAlignmentDecider` are re-exported from
   `ragu` and `ragu.models`.
+- `EntityAligner` can rewrite merged entity names and descriptions with an
+  LLM (`llm` + `use_llm_merge=True`): every merged component is summarized
+  with the `entity_merge` prompt (`EntityDescriptionModel`, member names and
+  per-member descriptions included) and failed requests keep the
+  deterministic merge. `EntityAligner` now inherits `RaguGenerativeModule`
+  (customize the prompt via `aligner.update_prompt("entity_merge", ...)`),
+  and `EntityAligner` / `AlignmentReport` are re-exported from `ragu` and
+  `ragu.graph`.
 - Typed decision subsystem ported from upstream `release/0.2.0`:
   `TypeSafeClient` (TypeSafe and OpenRouter Jev routes), `CachedAsyncOpenAI.decide`
   (OpenAI Decisions API), the public question and answer types

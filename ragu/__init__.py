@@ -9,6 +9,7 @@ from ragu.chunker import (
 
 # Knowledge Graph and builders
 from ragu.graph.knowledge_graph import KnowledgeGraph
+from ragu.graph.entity_alignment import AlignmentReport, EntityAligner
 from ragu.graph.metanodes import NearbyRelationExtractor
 from ragu.graph.graph_builder_pipeline import InMemoryGraphBuilder, BuilderArguments
 from ragu.graph.graph_retrieve_backend import GraphRetriever
@@ -70,6 +71,8 @@ __all__ = [
     "InMemoryGraphBuilder",
     "BuilderArguments",
     "GraphRetriever",
+    "EntityAligner",
+    "AlignmentReport",
     "StorageArguments",
     "LocalSearchEngine",
     "GlobalSearchEngine",
