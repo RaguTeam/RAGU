@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from ragu.models.embedder import EmbedderOpenAI
+from ragu.models.embedder import EmbedderOpenAI, RemoteTokenTruncator
 
 
 class _FakeClient:
@@ -160,3 +162,23 @@ async def test_batch_embed_text_kwargs_forwarding():
         user="u-1",
     )
 
+
+async def test_remote_token_truncator_casts_tokenize_response_to_dict():
+    post = AsyncMock(return_value={"tokens": [1, 2]})
+    client = SimpleNamespace(client=SimpleNamespace(post=post))
+    truncator = RemoteTokenTruncator(
+        client=client,
+        model_name="bge-m3",
+        max_tokens=2,
+    )
+
+    assert await truncator("hello") == "hello"
+    post.assert_awaited_once_with(
+        "/tokenize",
+        cast_to=dict[str, Any],
+        body={
+            "model": "bge-m3",
+            "prompt": "hello",
+            "add_special_tokens": True,
+        },
+    )

@@ -126,6 +126,24 @@ Provide the answer in the following language: {{ language }}
 Return the result as valid JSON matching the provided schema.
 """
 
+DEFAULT_ENTITY_MERGE_PROMPT = """
+**Goal**
+The decision model merged several entities into one node. Produce the final name and one consistent description for the merged entity.
+
+Data:
+Merged entity names: {{ member_names }}
+Merged description: {{ entity.description }}
+
+Individual members:
+{% for member in members %}
+- {{ member.name }}: {{ member.description }}
+{% endfor %}
+
+Choose the most appropriate name for the merged entity among the given ones and rewrite the description as one concise, consistent text without losing distinct facts.
+Provide the answer in the following language: {{ language }}
+Return the result as valid JSON matching the provided schema.
+"""
+
 DEFAULT_GLOBAL_SEARCH_CONTEXT_PROMPT = """
 **Goal**
 Answer the query by summarizing relevant information from the context and, if needed, well-known facts.

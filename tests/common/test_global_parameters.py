@@ -26,7 +26,7 @@ def isolated_settings():
 
 def test_tokenizer_backend_fields_are_literal():
     hints = get_type_hints(GlobalSettings)
-    assert get_args(hints["tokenizer_embedder_backend"]) == ("tiktoken", "local")
+    assert get_args(hints["tokenizer_embedder_backend"]) == ("tiktoken", "local", "vllm")
     assert get_args(hints["tokenizer_llm_backend"]) == ("tiktoken", "local")
     assert get_origin(hints["tokenizer_embedder_backend"]) is Literal
 

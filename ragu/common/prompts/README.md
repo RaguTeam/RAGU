@@ -114,6 +114,7 @@ through `RaguGenerativeModule`.
 | `artifact_validation` | `ArtifactsModel` | `ArtifactsExtractorLLM` |
 | `community_report` | `CommunityReportModel` | `CommunitySummarizer` |
 | `entity_summarizer` | `EntityDescriptionModel` | `EntitySummarizer` |
+| `entity_merge` | `EntityDescriptionModel` | `EntityAligner` |
 | `relation_summarizer` | `RelationDescriptionModel` | `RelationSummarizer` |
 | `global_search_context` | `GlobalSearchContextModel` | `GlobalSearchEngine` |
 | `global_search` | `str` | `GlobalSearchEngine` |

@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Entity alignment stage: `EntityAligner` (`ragu.graph.entity_alignment`) merges
+  duplicate entities before relation summarization and community detection,
+  driven by a pluggable `BaseEntityDecider` — `EntityDecider` for
+  Jev-compatible decision models, `LLMEntityAlignmentDecider` for a generic
+  LLM. `EntityDecider`, `EntityDecision`, `EntityDecisionBatch`,
+  and `LLMEntityAlignmentDecider` are re-exported from
+  `ragu` and `ragu.models`.
+- `EntityAligner` can rewrite merged entity names and descriptions with an
+  LLM (`llm` + `use_llm_merge=True`): every merged component is summarized
+  with the `entity_merge` prompt (`EntityDescriptionModel`, member names and
+  per-member descriptions included) and failed requests keep the
+  deterministic merge. `EntityAligner` now inherits `RaguGenerativeModule`
+  (customize the prompt via `aligner.update_prompt("entity_merge", ...)`),
+  and `EntityAligner` / `AlignmentReport` are re-exported from `ragu` and
+  `ragu.graph`.
+- Typed decision subsystem ported from upstream `release/0.2.0`:
+  `TypeSafeClient` (TypeSafe and OpenRouter Jev routes), `CachedAsyncOpenAI.decide`
+  (OpenAI Decisions API), the public question and answer types
+  (`PredicateQuestion`, `ChoiceQuestion`, `ScoreQuestion`, `PredicateAnswer`,
+  `ChoiceAnswer`, `ScoreAnswer`, `RefusalAnswer`, `DecisionResult`,
+  `DecisionClient`, `DecisionState`), and the offline test suite in
+  `tests/decisions/`. All names are re-exported from `ragu` and `ragu.models`.
+- `EntityDecider` gains an `instruction_template` parameter (the predicate
+  question, language-aware by default).
+- `EntityAligner` now runs `BaseEntityDecider.decide` calls for all candidate
+  entities in parallel; the in-flight load on the decision service is bounded
+  with `rate_max_simultaneous` on the `DecisionClient`.
+
+### Changed
+- Entity deciders use vendor-neutral names: the decision-model
+  decider is `EntityDecider`, the abstract base is `BaseEntityDecider`, and the
+  instruction templates are `RU_ENTITY_DECIDER_INSTRUCTION_TEMPLATE` /
+  `EN_ENTITY_DECIDER_INSTRUCTION_TEMPLATE`.
+- `EntityDecider` now takes a typed `DecisionClient` plus a `model_name`
+  instead of the raw dict-protocol HTTP client; the `criteria` parameter is
+  removed, and the fork-only `decisions` module moved to
+  `ragu.models.entity_deciders` (public names unchanged).
+- `openai` pin raised to `>=3.57.0,<4` (required by `CachedAsyncOpenAI.decide`);
+  `httpx` added as a direct dependency for `TypeSafeClient`.
+- `CachedAsyncOpenAI` gains a shared `timeout` parameter for chat, embeddings,
+  decisions and scoring; `embed_timeout` remains a backward-compatible alias.
+- Chat requests accept `reasoning_effort` and `extra_body` in addition to
+  `temperature` and `top_p`; provider-specific fields go into `extra_body`.
+
+### Fixed
+- `EntityDecider` now sends one decision request per candidate with the
+  candidate name embedded in the predicate instruction, instead of a single
+  batched request with positional references that the deployed decision
+  model does not discriminate.
+- Library logging no longer reaches into `openai._utils._logs` internals
+  (removed in `openai` 3.x); the `openai`, `httpx` and `httpx2` loggers are
+  silenced through the standard `logging` API, keeping `openai>=3.57.0,<4`
+  imports working.
+
+### Removed
+- Removed `HTTPDecisionClient` and the raw dict decision protocol
+  (`ragu.models.decision_client`); use the typed `DecisionClient`
+  implementations (`TypeSafeClient`, `CachedAsyncOpenAI.decide`).
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

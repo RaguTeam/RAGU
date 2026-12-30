@@ -24,6 +24,7 @@ from ragu.common.prompts.default_templates import (
     DEFAULT_COMMUNITY_REPORT_PROMPT,
     DEFAULT_RELATIONSHIP_SUMMARIZER_PROMPT,
     DEFAULT_ENTITY_SUMMARIZER_PROMPT,
+    DEFAULT_ENTITY_MERGE_PROMPT,
     DEFAULT_RESPONSE_ONLY_PROMPT,
     DEFAULT_MIX_SEARCH_PROMPT,
     DEFAULT_MIX_SEARCH_CONTEXT_PROMPT,
@@ -142,6 +143,16 @@ DEFAULT_PROMPT_TEMPLATES: dict[str, RAGUInstruction] = {
         ),
         pydantic_model=EntityDescriptionModel,
         description="Prompt for summarizing entity descriptions.",
+    ),
+
+    "entity_merge": RAGUInstruction(
+        messages=ChatMessages.from_messages(
+            [
+                UserMessage(content=DEFAULT_ENTITY_MERGE_PROMPT),
+            ]
+        ),
+        pydantic_model=EntityDescriptionModel,
+        description="Prompt for merging aligned entities into one node.",
     ),
 
     "relation_summarizer": RAGUInstruction(

@@ -45,4 +45,26 @@ __all__ = [
     'ScoreAnswer',
     'ScoreLevel',
     'ScoreQuestion',
+    'BaseEntityDecider',
+    'EntityDecision',
+    'EntityDecisionBatch',
+    'EntityDecider',
+    'LLMEntityAlignmentDecider',
 ]
+
+_DECIDER_NAMES = frozenset((
+    'BaseEntityDecider',
+    'EntityDecision',
+    'EntityDecisionBatch',
+    'EntityDecider',
+    'LLMEntityAlignmentDecider',
+))
+
+
+def __getattr__(name):
+    if name in _DECIDER_NAMES:
+        # Deferred: ``ragu.models.entity_deciders`` imports ``ragu.common.base``, which
+        # re-enters this package while ``ragu.common.base`` is still initializing.
+        from ragu.models import entity_deciders
+        return getattr(entity_deciders, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
