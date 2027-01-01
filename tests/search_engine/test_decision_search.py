@@ -114,7 +114,6 @@ async def test_pointwise_prunes_to_selected_and_floor(real_kg, kg_fixture_ids) -
     engine = await _engine_with_seeds(real_kg, kg_fixture_ids, decision_model)
     full = await _full_context(real_kg, kg_fixture_ids)
 
-    # nothing passes: every section shrinks to the floor
     selected = await engine.search("query", DecisionParams(select_floor=1))
     result = selected.result
     assert len(result.entities) == min(1, len(full.result.entities))
@@ -149,7 +148,6 @@ async def test_pool_limits_bound_judged_candidates(real_kg, kg_fixture_ids) -> N
     assert selection["entities"]["pool"] <= 2
     assert selection["relations"]["pool"] <= 1
     assert selection["chunks"]["pool"] <= 1
-    # the floor cannot exceed the pool
     assert len(selected.result.entities) <= 2
 
 
@@ -171,7 +169,6 @@ async def test_hops_expand_only_from_passed_relations(real_kg) -> None:
 
     hops = selected.metrics["selection_hops"]
     assert hops and hops[0]["hop"] == 1 and hops[0]["frontier"] >= 1
-    # the frontier entity was judged on hop 1 with the kept facts as state
     assert any(text.startswith(f"{frontier_entity.entity_name} (") for text in decision_model.judged)
     assert relation.id in {r.id for r in selected.result.relations}
 
@@ -201,11 +198,9 @@ async def test_keep_seed_context_keeps_base_and_appends_hops(real_kg) -> None:
     ))
     result = selected.result
     n_e, n_r, n_c = len(full.result.entities), len(full.result.relations), len(full.result.chunks)
-    # the seed context is untouched and comes first
     assert [e.id for e in result.entities[:n_e]] == [e.id for e in full.result.entities]
     assert [r.id for r in result.relations[:n_r]] == [r.id for r in full.result.relations]
     assert [c.id for c in result.chunks[:n_c]] == [c.id for c in full.result.chunks]
-    # the frontier entity passed on hop 1 and was appended
     assert frontier_entity.id in {e.id for e in result.entities[n_e:]}
     usage = selected.metrics["decision_usage"]
     assert usage["calls"] > 0  # the test double reports no prompt size
@@ -263,7 +258,6 @@ async def test_seed_context_equals_local_search(real_kg, kg_fixture_ids) -> None
     engine = await _engine_with_seeds(real_kg, kg_fixture_ids, KeywordDecisionModel([]))
     kept = await engine.search("query", DecisionParams(select_keep_seed_context=True))
     assert kept.metrics["entities"] == full.metrics["entities"]
-    # the whole seed context remains and renders as in LocalSearch
     assert kept.to_text() == full.to_text()
 
 
@@ -328,14 +322,12 @@ async def test_query_plan_wraps_decision_engine(real_kg, kg_fixture_ids) -> None
 
 async def test_best_first_expands_below_the_threshold(real_kg) -> None:
     retrieved, relation, frontier_entity = await _single_seed(real_kg)
-    # nothing passes, yet the walk still goes through the most probable relation
     decision_model = KeywordDecisionModel([])
     engine = _decision_engine(real_kg, decision_model, retrieved)
     selected = await engine.search("query", DecisionParams(policy="best_first", stop="budget", min_probability=0.5))
 
     assert any(text.startswith(f"{frontier_entity.entity_name} (") for text in decision_model.judged)
     assert selected.metrics["selection_walk"]["rounds"] >= 1
-    # min_probability still guards the context
     assert not (selected.result.entities or selected.result.relations or selected.result.chunks)
 
 
@@ -346,8 +338,7 @@ async def test_best_first_respects_the_decision_budget(real_kg, kg_fixture_ids) 
         policy="best_first", stop="budget", max_decisions=5, select_beam=1,
         select_pool_entities=1, select_pool_relations=1, select_pool_chunks=1,
     ))
-    # three seed decisions, then at most the remaining allowance per round
-    assert selected.metrics["decision_usage"]["calls"] <= 5 + 1
+    assert selected.metrics["decision_usage"]["calls"] <= 5
 
 
 async def test_best_first_context_stays_within_the_token_budget(real_kg, kg_fixture_ids) -> None:
@@ -374,17 +365,132 @@ async def _controlled_walk(real_kg, kg_fixture_ids, descriptions):
     return engine, relations
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="The starter pool and the last round can exceed the budget")
-@pytest.mark.parametrize("budget", [2, 5])
+@pytest.mark.parametrize("issue", ["missing", "duplicate", "mismatched", "invalid_index", "nan", "out_of_range"])
+async def test_best_first_rejects_malformed_scores(real_kg, kg_fixture_ids, issue):
+    engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("first", "second", "third"))
+    normal = engine.decision_model.a_score_pointwise
+
+    async def broken(*args, **kwargs):
+        output = await normal(*args, **kwargs)
+        if len(output.scored) >= 2:
+            first, second = output.scored[:2]
+            if issue == "missing":
+                output.scored.pop()
+            elif issue == "duplicate":
+                output.scored[1] = first
+            elif issue == "mismatched":
+                output.scored[0] = replace(first, item=second.item)
+            elif issue == "invalid_index":
+                output.scored[0] = replace(first, index=len(output.scored))
+            else:
+                output.scored[0] = replace(first, probability=float("nan") if issue == "nan" else 1.01)
+        return output
+
+    engine.decision_model.a_score_pointwise = broken
+    with pytest.raises(ValueError, match="Invalid decision scores"):
+        await engine.search("query", DecisionParams(policy="best_first", stop="budget", max_decisions=4))
+
+
+@pytest.mark.parametrize("budget", [0, 1, 2, 3, 4, 5, 6, 149, 150, 151])
 async def test_best_first_strict_budget_at_pool_boundaries(real_kg, kg_fixture_ids, budget):
     engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("first", "second", "third"))
     selected = await engine.search("query", DecisionParams(
         policy="best_first", stop="budget", select_beam=3, max_decisions=budget,
     ))
     assert selected.metrics["decision_usage"]["calls"] <= budget
+    assert selected.metrics["decision_usage"]["charged"] == len(engine.decision_model.judged)
+    if budget <= 6:
+        assert len(engine.decision_model.judged) == budget
+        assert selected.metrics["selection_walk"]["stopped_by"] == "budget"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="Subquestions are generated before checking depth")
+@pytest.mark.parametrize("option", [{"select_beam": 0}, {"max_decisions": -1}, {"max_context_tokens": -1}])
+def test_invalid_walk_limits(option):
+    with pytest.raises(ValueError):
+        DecisionParams(policy="best_first", **option)
+
+
+@pytest.mark.parametrize("mode,expand,expected", [
+    ("blob", None, False), ("blob", False, False), ("blob", True, True),
+    ("subquestion", None, True), ("subquestion", False, False), ("subquestion", True, True),
+])
+async def test_independent_expansion(real_kg, kg_fixture_ids, mode, expand, expected):
+    engine, relations = await _controlled_walk(real_kg, kg_fixture_ids, ("a", "b", "c"))
+    engine._next_subquestion = AsyncMock(return_value="next?")
+    engine.retriever.query_relations = AsyncMock(return_value=[([replace(relations[0], id="global")], [])])
+    result = await engine.search("query", DecisionParams(
+        policy="best_first", stop="budget", next_query=mode, global_search=expand,
+        select_max_depth=1, log_decisions=True, max_decisions=150,
+    ))
+    trace = result.metrics["round_trace"][0]
+    query = "next?" if mode == "subquestion" else "query\n"
+    assert trace["global_search"] == expected
+    assert engine._next_subquestion.await_count == int(mode == "subquestion")
+    assert engine.retriever.query_relations.await_count == int(expected)
+    if expected:
+        assert engine.retriever.query_relations.await_args.args[0] == [query]
+        assert "global" in result.result.probabilities
+    engine.retriever.build_query_vectors.assert_any_await([query])
+
+
+@pytest.mark.parametrize("options", [
+    {"global_search": True}, {"global_search": 1, "policy": "best_first"},
+    {"global_search": True, "policy": "best_first", "state": "chain"},
+])
+def test_invalid_global_search(options):
+    with pytest.raises(ValueError, match="global_search"):
+        DecisionParams(**options)
+
+
+async def test_repeated_seed_ids_and_identical_labels(real_kg, kg_fixture_ids):
+    engine, relations = await _controlled_walk(real_kg, kg_fixture_ids, ("x", "y", "z"))
+    twin = replace(relations[0], id="other-id")
+    engine._selection_pools.return_value["relations"] = [relations[0], relations[0], twin]
+    result = await engine.search("query", DecisionParams(
+        policy="best_first", stop="budget", log_decisions=True, max_decisions=3, min_probability=0,
+    ))
+    assert [r.id for r in result.result.relations] == [relations[0].id, twin.id]
+    assert len(engine.decision_model.judged) == 3
+
+
+@pytest.mark.parametrize("layout", ["flat", "sections", "ranked", "chunks_first"])
+@pytest.mark.parametrize("tokens", [0, 1, 25, 100])
+async def test_rendered_budget_all_layouts(real_kg, kg_fixture_ids, layout, tokens):
+    engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("first", "second", "third"))
+    result = await engine.search("query", DecisionParams(
+        policy="best_first", stop="budget", context_order=layout, min_probability=0, max_context_tokens=tokens,
+    ))
+    assert len(engine.truncation.encoder.encode(result.to_text())) <= tokens
+
+
+async def test_sufficiency_check_uses_last_slot(real_kg, kg_fixture_ids):
+    engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("a", "b", "c"))
+    engine._facts_suffice = AsyncMock(return_value=False)
+    result = await engine.search("query", DecisionParams(
+        policy="best_first", stop="sufficient", select_beam=1, max_decisions=6,
+        branch_pool_relations=0, branch_pool_chunks=0,
+    ))
+    engine._facts_suffice.assert_awaited_once()
+    assert len(engine.decision_model.judged) == 5
+    assert result.metrics["decision_usage"]["charged"] == 6
+    assert result.metrics["selection_walk"]["stopped_by"] == "budget"
+
+
+async def test_batched_model_still_spends_one_slot_per_candidate(real_kg, kg_fixture_ids):
+    engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("a", "b", "c"))
+    normal = engine.decision_model.a_score_pointwise
+
+    async def batched(*args, **kwargs):
+        output = await normal(*args, **kwargs)
+        return replace(output, n_calls=int(bool(output.scored)))
+
+    engine.decision_model.a_score_pointwise = batched
+    result = await engine.search("query", DecisionParams(policy="best_first", max_decisions=4))
+    assert len(engine.decision_model.judged) == 4
+    assert result.metrics["decision_usage"]["charged"] == 4
+    assert result.metrics["decision_usage"]["calls"] == 2
+
+
 async def test_best_first_skips_subquestion_for_exhausted_frontier(real_kg, kg_fixture_ids):
     engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("first", "second", "third"))
     engine._next_subquestion = AsyncMock(return_value="next?")
@@ -394,7 +500,6 @@ async def test_best_first_skips_subquestion_for_exhausted_frontier(real_kg, kg_f
     assert engine._next_subquestion.await_count == 0
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="A global hit inherits the first branch's chain")
 async def test_best_first_global_hit_has_branch_independent_state(real_kg, kg_fixture_ids, monkeypatch):
     async def recorded_state(descriptions):
         engine, relations = await _controlled_walk(real_kg, kg_fixture_ids, descriptions)
@@ -422,7 +527,6 @@ async def test_best_first_global_hit_has_branch_independent_state(real_kg, kg_fi
     assert await recorded_state(("left", "right", "third")) == await recorded_state(("right", "left", "third"))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="The rendered heading is charged after selection")
 async def test_best_first_budget_counts_rendered_context(real_kg, kg_fixture_ids):
     engine, _ = await _controlled_walk(real_kg, kg_fixture_ids, ("first", "second", "third"))
     selected = await engine.search("query", DecisionParams(

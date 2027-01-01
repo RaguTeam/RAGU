@@ -1,11 +1,5 @@
 """
-Graph search in which a decision model decides what enters the context.
-
-:class:`DecisionSearchEngine` starts from the same seed neighbourhood as
-:class:`~ragu.search_engine.local_search.LocalSearchEngine`, then replaces it
-with what a single-token decision model accepts, optionally walking further hops
-from the relations it kept. The decision model is mandatory: without one this
-engine has no way to choose a context, so use ``LocalSearchEngine`` instead.
+Graph search with a decision model for ranking evidence and expanding relations.
 """
 import asyncio
 import re
@@ -73,6 +67,7 @@ _STRATEGIES: dict[str, Any] = {
 _BEST_FIRST_ONLY = {
     "state": "facts",
     "next_query": "blob",
+    "global_search": None,
     "stop": "hops",
     "max_context_tokens": None,
     "max_decisions": None,
@@ -115,13 +110,14 @@ class DecisionParams(EngineParams):
     :param state: What the decision model is shown as the facts gathered so far.
         ``"facts"``: the kept facts. ``"chain"``: the relations leading to the
         candidate (``best_first`` only).
-    :param next_query: What candidates of further hops are ranked against. ``"blob"``:
-        the query plus the state. ``"subquestion"``: a question the LLM writes for the
-        next step, also searched over the whole index (``best_first`` only).
-    :param stop: When the walk ends. ``"hops"``: after ``select_hops`` hops or on the
-        first hop with no passing relation. ``"budget"``: when ``max_decisions`` is
-        spent or the queue is empty. ``"sufficient"``: also when the decision model says
-        the kept facts answer the query.
+    :param next_query: Rank neighbours by the query and state (``"blob"``) or
+        by a generated question (``"subquestion"``) in ``best_first``.
+    :param global_search: Also retrieve relations and their source chunks from the
+        full index. By default only subquestions trigger this lookup. With
+        ``"blob"``, a global lookup requires ``state="facts"``.
+    :param stop: In ``best_first``, both ``"hops"`` and ``"budget"`` stop at
+        ``max_decisions`` or an empty queue. With ``"sufficient"``, the model
+        can also stop the walk when the facts answer the query.
     :param context_order: How the kept items are arranged in the context.
         ``"sections"``: entities, relations, chunks in the order they were found.
         ``"ranked"``: the same sections, each sorted by ``P(Y)``. ``"chunks_first"``:
@@ -129,8 +125,8 @@ class DecisionParams(EngineParams):
         all items sorted by ``P(Y)``.
     :param max_context_tokens: Context budget of ``best_first``; default
         :data:`DEFAULT_MAX_CONTEXT_TOKENS`.
-    :param max_decisions: Budget of decision-model requests per query of ``best_first``;
-        default :data:`DEFAULT_MAX_DECISIONS`.
+    :param max_decisions: Maximum number of candidate scores and sufficiency checks
+        per query in ``best_first``. Defaults to :data:`DEFAULT_MAX_DECISIONS`.
     :param min_probability: Lowest ``P(Y)`` of an item ``best_first`` puts in the
         context; default ``select_threshold``.
     :param seed_facts: Relations retrieved by ``seeds="entities+facts"``.
@@ -194,6 +190,7 @@ class DecisionParams(EngineParams):
     tie_break: TieBreak = "none"
     tie_weight: float = 0.05
     log_decisions: bool = False
+    global_search: bool | None = None
 
     def __post_init__(self) -> None:
         """
@@ -208,7 +205,18 @@ class DecisionParams(EngineParams):
                 raise ValueError(
                     f"DecisionParams.{name}={value!r} is not one of {get_args(choices)}"
                 )
-        if self.policy != "best_first":
+        if self.global_search is not None and not isinstance(self.global_search, bool):
+            raise ValueError("global_search must be a bool or None")
+        if self.global_search and self.next_query == "blob" and self.state == "chain":
+            raise ValueError("global_search with blob needs state='facts'")
+        if self.policy == "best_first":
+            if self.select_beam < 1:
+                raise ValueError("select_beam must be positive")
+            if self.max_decisions is not None and self.max_decisions < 0:
+                raise ValueError("max_decisions cannot be negative")
+            if self.max_context_tokens is not None and self.max_context_tokens < 0:
+                raise ValueError("max_context_tokens cannot be negative")
+        else:
             for name, inert in _BEST_FIRST_ONLY.items():
                 if getattr(self, name) != inert:
                     raise ValueError(f"DecisionParams.{name} needs policy='best_first'")
@@ -221,7 +229,7 @@ class DecisionSearchResult(LocalSearchResult):
 
     Same sections as :class:`~ragu.search_engine.local_search.LocalSearchResult`.
     ``entities``, ``relations`` and ``chunks`` hold the selection in pool order of
-    the hop that found them; ``summaries`` and ``documents_id`` stay as retrieved.
+    the hop that found them. In ``best_first``, summaries also count towards the token limit.
     ``probabilities`` maps the id of every judged item to its ``P(Y)``;
     ``order_scores``, when set, overrides it for ordering the context (``P(Y)`` with
     the tie-break added);
@@ -279,6 +287,8 @@ class DecisionSearchRetrieve(SearchEngineRetrieve[DecisionSearchResult]):
         ``"sections"`` is the layout of :class:`LocalSearchRetrieve`.
         """
         result = self.result
+        if self.metrics.get("empty_context"):
+            return ""
         if self.context_order == "sections":
             return LocalSearchRetrieve._TO_TEXT_TEMPLATE.render(result=result)
 
@@ -366,7 +376,6 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
         self.knowledge_graph = knowledge_graph
         self.decision_model = decision_model
         self.language = language if language else Settings.language
-        # The seed neighbourhood is exactly LocalSearch's, so it is obtained from it.
         self._seed_search = LocalSearchEngine(
             llm,
             knowledge_graph,
@@ -585,9 +594,8 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
         """
         Expand the most probable relations until a budget runs out.
 
-        Unlike ``threshold``, a relation does not need to pass anything to be expanded,
-        so a strict model does not end the walk. The context is filled afterwards with
-        the most probable judged items, within ``max_context_tokens``.
+        The threshold only filters the facts used as state. The final context
+        is selected by ``min_probability`` and ``max_context_tokens``.
 
         :param query: Input query string.
         :param query_point: Query vector built by the retriever.
@@ -598,9 +606,23 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
         index = self.knowledge_graph.index
         max_decisions = params.max_decisions if params.max_decisions is not None else DEFAULT_MAX_DECISIONS
         pools = await self._selection_pools(query_point, result, params)
+        judged: set[str] = set()
+        checks = 0
+
+        def reserve(items: list[Any], limit: int) -> list[Any]:
+            selected = []
+            for item in items:
+                if len(selected) >= limit or len(judged) + checks >= max_decisions:
+                    break
+                if item.id not in judged:
+                    judged.add(item.id)
+                    selected.append(item)
+            return selected
+
+        for section in _SECTIONS:
+            pools[section] = reserve(pools[section], max_decisions)
         expanded = {e.id for e in result.entities}
-        outputs: list[DecisionOutput[Any]] = list(await self._score_sections(query, pools, params.select_threshold))
-        judged = {item.id for section in pools.values() for item in section}
+        outputs: list[DecisionOutput[Any]] = []
         scored: dict[str, list[Any]] = {section: [] for section in _SECTIONS}
         queue: list[tuple[float, Relation, tuple[Relation, ...]]] = []
         decisions: list[list[Any]] = []
@@ -621,27 +643,52 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                 if section == "relations":
                     queue.append((candidate.probability, candidate.item, (*path, candidate.item)))
 
-        for section, output in zip(_SECTIONS, outputs):
-            absorb(section, output, ())
+        async def score(
+            path: tuple[Relation, ...],
+            branch_state: str,
+            branch_pools: dict[str, list[Any]],
+        ) -> list[tuple[str, DecisionOutput[Any], tuple[Relation, ...]]]:
+            branch_outputs = await self._score_sections(
+                query, branch_pools, params.select_threshold, state_context=branch_state,
+            )
+            for section, output in zip(_SECTIONS, branch_outputs):
+                _validate_scores(section, branch_pools[section], output)
+            return [(section, output, path) for section, output in zip(_SECTIONS, branch_outputs)]
+
+        if judged:
+            for section, output, path in await score((), "", pools):
+                outputs.append(output)
+                absorb(section, output, path)
 
         rounds = 0
-        stopped_by = "queue"
-        while queue:
-            spent = sum(o.n_calls for o in outputs)
+        while True:
+            spent = len(judged) + checks
             if spent >= max_decisions:
                 stopped_by = "budget"
+                break
+            if not queue:
+                stopped_by = "queue"
                 break
             if tie_weight:
                 await self._add_similarities(query_point, "relations", [entry[1] for entry in queue], similarity)
             queue.sort(key=lambda entry: -(entry[0] + tie_weight * similarity.get(entry[1].id, 0.0)))
             batch, queue = queue[:params.select_beam], queue[params.select_beam:]
+            if all(len(path) > params.select_max_depth for _, _, path in batch):
+                continue
             state = _top_facts_text(scored, params.select_state_max_chars)
-            if params.stop == "sufficient" and rounds and await self._facts_suffice(query, state):
-                stopped_by = "sufficient"
-                break
+            if params.stop == "sufficient" and rounds:
+                checks += 1
+                spent += 1
+                if await self._facts_suffice(query, state):
+                    stopped_by = "sufficient"
+                    break
+                if spent == max_decisions:
+                    stopped_by = "budget"
+                    break
             subquestion = ""
             if params.next_query == "subquestion":
                 subquestion = await self._next_subquestion(query, state)
+            global_search = params.global_search if params.global_search is not None else bool(subquestion)
             rounds += 1
             if params.log_decisions:
                 walk_trace.append({
@@ -649,18 +696,22 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                     "relation_text": [_format_relation(relation) for _, relation, _ in batch],
                     "decisions_before": len(decisions),
                     "subquestion": subquestion,
+                    "global_search": global_search,
                 })
 
-            # Which branch gets which node or candidate must not depend on how long
-            # storage calls take: nodes are claimed before the branches start and
-            # candidates after they finish, in queue order.
-            found_by_subquestion: list[Relation] = []
-            subquestion_point: Point | None = None
-            if subquestion and any(len(path) <= params.select_max_depth for _, _, path in batch):
-                [(found_by_subquestion, _)] = await self.retriever.query_relations(
-                    [subquestion], top_k=params.branch_pool_relations,
+            ranking_query = subquestion or f"{query}\n{state}"
+            global_relations: list[Relation] = []
+            if global_search:
+                [(global_relations, _)] = await self.retriever.query_relations(
+                    [ranking_query], top_k=params.branch_pool_relations,
                 )
-                [subquestion_point] = await self.retriever.build_query_vectors([subquestion])
+            global_chunks = {c for r in global_relations for c in r.source_chunk_id}
+            global_ids = {r.id for r in global_relations} | global_chunks
+            shared_point = None
+            if subquestion or global_search:
+                [shared_point] = await self.retriever.build_query_vectors([ranking_query])
+
+            # Claim shared nodes in queue order before concurrent reads.
             frontier_of: list[list[str]] = []
             for _, relation, path in batch:
                 claimed: list[str] = []
@@ -687,8 +738,8 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                     }
                     chunk_ids = {c for e in frontier for c in e.source_chunk_id}
                 branch_state = _chain_text(path) if params.state == "chain" else state
-                relations.update({r.id: r for r in found_by_subquestion if r.id not in judged})
-                chunk_ids |= {c for r in found_by_subquestion for c in r.source_chunk_id}
+                relations.update({r.id: r for r in global_relations if r.id not in judged})
+                chunk_ids.update(global_chunks)
                 payloads = await index.chunks_kv_storage.get_by_ids(sorted(chunk_ids)) if chunk_ids else []
                 chunks = [
                     chunk for chunk in (Chunk(**payload) for payload in payloads if payload is not None)
@@ -697,7 +748,7 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                 entities = [e for e in frontier if e.id not in judged]
                 if not (entities or relations or chunks):
                     return None
-                point = subquestion_point
+                point = shared_point
                 if point is None:
                     [point] = await self.retriever.build_query_vectors([f"{query}\n{branch_state}"])
                 ordered_relations, ordered_chunks = await asyncio.gather(
@@ -706,17 +757,7 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                 )
                 return path, branch_state, entities, ordered_relations, ordered_chunks
 
-            async def score(
-                path: tuple[Relation, ...],
-                branch_state: str,
-                branch_pools: dict[str, list[Any]],
-            ) -> list[tuple[str, DecisionOutput[Any], tuple[Relation, ...]]]:
-                branch_outputs = await self._score_sections(
-                    query, branch_pools, params.select_threshold, state_context=branch_state,
-                )
-                return [(section, output, path) for section, output in zip(_SECTIONS, branch_outputs)]
-
-            allowance_per_branch = max(1, (max_decisions - spent) // max(1, len(batch)))
+            allowance_per_branch = max(1, (max_decisions - spent) // len(batch))
             collected = await asyncio.gather(*[collect(entry, ids) for entry, ids in zip(batch, frontier_of)])
             scoring = []
             for branch in collected:
@@ -724,21 +765,23 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
                     continue
                 path, branch_state, entities, ordered_relations, ordered_chunks = branch
                 allowance = allowance_per_branch
-                entity_pool = [e for e in entities if e.id not in judged][:allowance]
-                allowance -= len(entity_pool)
-                relation_pool = [r for r in ordered_relations if r.id not in judged][
-                    :min(params.branch_pool_relations, allowance)
-                ]
-                allowance -= len(relation_pool)
-                chunk_pool = [c for c in ordered_chunks if c.id not in judged][
-                    :min(params.branch_pool_chunks, allowance)
-                ]
-                for item in (*entity_pool, *relation_pool, *chunk_pool):
-                    judged.add(item.id)
-                if entity_pool or relation_pool or chunk_pool:
-                    scoring.append(score(path, branch_state, {
-                        "entities": entity_pool, "relations": relation_pool, "chunks": chunk_pool,
-                    }))
+                local = {section: [] for section in _SECTIONS}
+                shared = {section: [] for section in _SECTIONS}
+                for section, items, cap in (
+                    ("entities", entities, len(entities)),
+                    ("relations", ordered_relations, params.branch_pool_relations),
+                    ("chunks", ordered_chunks, params.branch_pool_chunks),
+                ):
+                    selected = reserve(items, min(cap, allowance))
+                    allowance -= len(selected)
+                    for item in selected:
+                        target = shared if params.state == "chain" and item.id in global_ids else local
+                        target[section].append(item)
+                if any(local.values()):
+                    scoring.append(score(path, branch_state, local))
+                if any(shared.values()):
+                    # A global hit has no parent in the current chain.
+                    scoring.append(score((), state, shared))
             for branch in await asyncio.gather(*scoring):
                 for section, output, path in branch:
                     outputs.append(output)
@@ -764,7 +807,8 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
             **{f"kept_{name}": len(getattr(result, name)) for name in scored},
         }
         retrieve.metrics["decision_usage"] = {
-            "calls": sum(o.n_calls for o in outputs),
+            "charged": len(judged) + checks,
+            "calls": sum(o.n_calls for o in outputs) + checks,
             "prompt_chars": sum(o.prompt_chars for o in outputs),
         }
 
@@ -875,6 +919,19 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
             if weight:
                 result.order_scores[item.id] = order_score(probability, item)
         result.entities, result.relations, result.chunks = kept["entities"], kept["relations"], kept["chunks"]
+        # Headers, separators and summaries also consume the context budget.
+        while len(self.truncation.encoder.encode(retrieve.to_text())) > budget:
+            if result.summaries:
+                result.summaries = result.summaries[:-1]
+            elif any(kept.values()):
+                section = min(
+                    (name for name in reversed(_SECTIONS) if kept[name]),
+                    key=lambda name: order_score(result.probabilities[kept[name][-1].id], kept[name][-1]),
+                )
+                kept[section].pop()
+            else:
+                retrieve.metrics["empty_context"] = True
+                break
 
     async def _facts_suffice(self, query: str, facts: str) -> bool:
         """Ask the decision model whether the kept facts answer the query."""
@@ -926,8 +983,6 @@ class DecisionSearchEngine(BaseEngine[DecisionParams, DecisionSearchRetrieve]):
         entity_out, relation_out, chunk_out = await self._score_sections(query, pools, params.select_threshold)
         for output in (entity_out, relation_out, chunk_out):
             _record_probabilities(result, output)
-        # What the decision model accepted: the state for further hops when the
-        # seed context is kept whole.
         kept = DecisionSearchResult(
             entities=list(entity_out.selected),
             relations=list(relation_out.selected),
@@ -1269,6 +1324,24 @@ def _top_facts_text(scored: dict[str, list[Any]], max_chars: int) -> str:
 def _chain_text(path: tuple[Relation, ...]) -> str:
     """The relations leading to a candidate, first hop first."""
     return "\n".join(_format_relation(relation) for relation in path)
+
+
+def _validate_scores(section: str, items: list[Any], output: DecisionOutput[Any]) -> None:
+    """Check that each candidate received exactly one score, in any order."""
+    seen: set[int] = set()
+    for candidate in output.scored:
+        i = candidate.index
+        if (
+            type(i) is not int
+            or not 0 <= i < len(items)
+            or i in seen
+            or candidate.item.id != items[i].id
+            or not 0 <= candidate.probability <= 1
+        ):
+            raise ValueError(f"Invalid decision scores for {section} at index {i}")
+        seen.add(i)
+    if len(seen) != len(items):
+        raise ValueError(f"Invalid decision scores for {section}: incomplete result")
 
 
 def _record_probabilities(result: DecisionSearchResult, output: DecisionOutput[Any]) -> None:

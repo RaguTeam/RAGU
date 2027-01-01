@@ -438,10 +438,8 @@ Parameters of `DecisionSearchEngine` (`DecisionParams`) repeat `top_k`, `rerank_
   to the query (cosine against their stored vectors). Defaults: 20 / 30 / 10.
 - Judgement: the decision model answers a `Y`/`N` relevance question per pooled
   candidate; candidates with `P(Y) >= select_threshold` (default `0.5`) are kept,
-  topped up to `select_floor` (default `3`) per section in pool order. One request
-  per candidate. With a strict model the floor often decides most of the context:
-  on MuSiQue with `gpt-4o-mini` the median question had 1 entity, 2 relations and
-  1 chunk passing, so the rest of the floor came from cosine order.
+  topped up to `select_floor` (default `3`) per section in pool order.
+  The floor applies to the seed selection in `threshold` and `one_round`.
 - `select_hops` (default `1`): with `n > 1` the selection walks `n - 1` more hops.
   The unvisited endpoints of relations that passed on the previous hop form the
   frontier; their entities, relations and chunks are pooled by cosine similarity to
@@ -466,25 +464,40 @@ Strategy options. A value outside the list raises `ValueError`. Options marked
 | `seeds` | `entities`, `entities+facts`, `entities+facts+names` | where the walk starts: entities similar to the query, plus the most similar relations (`seed_facts`), plus entities named in the query |
 | `policy` | `threshold`, `one_round`, `best_first` | keep what passes `select_threshold` and expand it; judge the two-hop neighbourhood once; expand the most probable relations until a budget runs out |
 | `state` (`best_first`) | `facts`, `chain` | what the model is shown as gathered so far: the kept facts or the relations leading to the candidate |
-| `next_query` (`best_first`) | `blob`, `subquestion` | what further candidates are ranked against: the query plus the state, or a question the LLM writes for the next step, also searched over the whole index |
-| `stop` (`best_first`) | `hops`, `budget`, `sufficient` | when the walk ends |
+| `next_query` (`best_first`) | `blob`, `subquestion` | rank neighbours by the query plus the state or by a generated subquestion |
+| `global_search` (`best_first`) | `None`, `True`, `False` | also retrieve relations and their source chunks across the index. By default (`None`) only subquestions trigger this lookup. With `blob`, enabling it requires `state="facts"` |
+| `stop` (`best_first`) | `hops`, `budget`, `sufficient` | `hops` and `budget` stop at the decision limit or an empty queue. `sufficient` also asks the model whether the facts answer the query |
 | `context_order` | `sections`, `ranked`, `chunks_first`, `flat` | how the kept items are arranged |
 | `tie_break` (`best_first`) | `none`, `cosine` | order of items with nearly equal `P(Y)`; with `cosine`, by `P(Y) + tie_weight * cosine` |
 
-`best_first` budgets: `max_decisions` (default 150), `max_context_tokens` (default 3000)
-and `min_probability` (default `select_threshold`). `select_beam` relations are expanded
+`best_first` spends one unit of `max_decisions` (default 150) per candidate
+or sufficiency check, including the initial pools. Batching saves requests
+but does not change this count. Each score must match a unique candidate
+index and ID and have a probability in [0, 1]. Incomplete results raise
+`ValueError`.
+
+The rendered context, including headings and summaries, must fit in
+`max_context_tokens` (default 3000). Candidates below `min_probability`
+(default `select_threshold`) are excluded from the context.
+Up to `select_beam` relations are expanded
 per round, chains are at most `select_max_depth` long, and every expanded relation adds
 at most `branch_pool_relations` relations and `branch_pool_chunks` chunks. The walk does
 not depend on how long storage calls take: expanded branches never judge the same
 candidate twice, and the earlier relation in the queue gets it. `log_decisions=True`
 puts every judged item into `metrics["decisions"]`.
 
-Configuration that gave the largest gain on MuSiQue:
+To rank neighbours by a generated subquestion without searching the whole index,
+use the following parameters.
 
 ```python
-DecisionParams(
-    policy="best_first", stop="budget", next_query="subquestion", select_max_depth=3,
-    min_probability=0, max_context_tokens=3000, context_order="flat", select_pool_chunks=30,
+from ragu import DecisionParams
+
+params = DecisionParams(
+    policy="best_first",
+    stop="budget",
+    next_query="subquestion",
+    global_search=False,
+    select_max_depth=3,
 )
 ```
 
@@ -498,8 +511,10 @@ Diagnostics written by `DecisionSearchEngine`:
 - `retrieve.metrics["selection"]`: per-section pool, kept and passed counts, requests,
   degraded answers and probabilities of the seed hop.
 - `retrieve.metrics["selection_hops"]`: per-hop statistics when `select_hops > 1`.
-- `retrieve.metrics["decision_usage"]`: `calls` and `prompt_chars` of all
-  decision-model requests for the query.
+- `retrieve.metrics["decision_usage"]` reports model calls (`calls`) and the
+  prompt length reported by candidate scorers (`prompt_chars`). In `best_first`,
+  `charged` counts candidate scores and sufficiency checks against `max_decisions`.
+  Subquestion generation uses the answer LLM and does not consume this budget.
 - `retrieve.metrics["timing"]`: seconds per stage: `retrieve`, `select` (decision
   model, including further hops), `hops` (further hops only) and `generate` (answer
   LLM call, set by `batch_query`). Stages are measured per batch.

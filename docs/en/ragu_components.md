@@ -479,24 +479,23 @@ Methods, parameters and backend notes (OpenAI `logit_bias`, vLLM
 `allowed_token_ids`) are documented in
 [`../../ragu/decision/README.md`](../../ragu/decision/README.md).
 
-`DecisionSearchEngine` uses a decision model to choose the context. It starts from
-the same neighbourhood as `LocalSearchEngine`, then the model judges the entities,
-relations and chunks most similar to the query, and only what it keeps goes into
-the answer prompt. `DecisionParams(select_hops=2)` adds a second hop: the relations
-kept on the first hop lead to new entities, whose relations and chunks are judged
-with the facts found so far in the prompt. This helps on multi-hop questions, where
-the facts needed for the answer are not in the immediate neighbourhood of the
-retrieved entities, and makes the context much shorter, but costs one request per
-candidate. `LocalSearchEngine` makes no decision-model calls. Options and
-diagnostics are listed in
-[`../../ragu/search_engine/README.md`](../../ragu/search_engine/README.md).
+`DecisionSearchEngine` starts from the same neighbourhood as `LocalSearchEngine`.
+A decision model scores entities, relations and chunks. With
+`DecisionParams(select_hops=2)`, the engine follows relations that passed the
+threshold to reach new entities. On the second hop, the model uses the facts
+found so far. `LocalSearchEngine` makes no decision-model calls.
 
-The `best_first` policy does not require a relation to pass a threshold: each round
-expands the relations with the highest P(Y) until the `max_decisions` budget (150 by
-default) runs out. With `next_query="subquestion"` the LLM writes the next question and
-the whole index is searched for it. The context is filled with the most probable
-candidates within `max_context_tokens`. All options:
-[`../../ragu/search_engine/README.md`](../../ragu/search_engine/README.md).
+With `policy="best_first"`, the engine expands the highest-scoring relations even
+when their scores fall below the selection threshold. Each candidate score and
+each sufficiency check uses one of the `max_decisions` slots (150 by default).
+The rendered context, including headings and summaries, must fit in
+`max_context_tokens` (3,000 by default).
+
+By default, `next_query="subquestion"` also looks up relations across the index.
+Set `global_search=False` to use the subquestion only to rank neighbours.
+With `next_query="blob"`, set `global_search=True` to search the index using
+the original query and the collected facts. This requires `state="facts"`.
+See the [search parameters](../../ragu/search_engine/README.md) for details.
 
 ---
 

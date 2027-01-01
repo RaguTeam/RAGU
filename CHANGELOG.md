@@ -24,8 +24,10 @@
   `select_keep_seed_context` appends them to the full seed context instead of
   replacing it. `policy` is `threshold`, `one_round` or `best_first`; the last
   expands the most probable relations until a budget runs out and can search by
-  a generated subquestion (`next_query="subquestion"`). Metrics: `selection`,
-  `selection_hops`, `decision_usage` and per-stage `timing`.
+  a generated subquestion (`next_query="subquestion"`). Use `global_search`
+  to control index-wide retrieval independently of neighbour ranking.
+  `decision_usage.charged` counts scores and sufficiency checks against
+  `max_decisions`. The context limit includes headings and summaries.
 
 ## [0.2.0] - 2026-12-06
 

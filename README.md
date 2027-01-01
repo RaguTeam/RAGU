@@ -220,21 +220,17 @@ print(local_answer.response)
 
 #### Decision search
 
-Same neighbourhood as local search, but a decision model chooses what goes into
-the answer prompt: a small LLM answers yes/no with a single token for each pooled
-entity, relation and chunk, and with `select_hops > 1` it walks further hops from
-the relations it kept. On MuSiQue, `select_hops=2` with a 30-chunk pool raised
-answer correctness by 3.6 points while cutting the context from ~6k to ~1k tokens,
-at the cost of ~100 one-token requests per question.
+`DecisionSearchEngine` starts with the same neighbourhood as local search.
+A decision model scores entities, relations and chunks. With `select_hops=2`,
+the engine follows the relations that passed the threshold for one more hop.
 
 ```python
-from ragu import DecisionModel, DecisionSearchEngine
-from ragu.search_engine.decision_search import DecisionParams
+from ragu import DecisionModel, DecisionParams, DecisionSearchEngine
 
 decision_search = DecisionSearchEngine(llm=llm, knowledge_graph=knowledge_graph, embedder=embedder,
                                        decision_model=DecisionModel(llm))
 params = DecisionParams(select_hops=2, select_pool_chunks=30)
-decision_answer = await decision_search.a_query("Who wrote Romeo and Juliet?", params)
+decision_answer = await decision_search.query("Who wrote Romeo and Juliet?", params)
 ```
 
 Options and diagnostics are listed in
