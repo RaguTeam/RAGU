@@ -62,6 +62,7 @@ Our huggingface community is [here](https://huggingface.co/RaguTeam/)
 - [Graph construction and index](ragu/graph/README.md)
 - [Models, embedders, sparse embedders, and rerankers](ragu/models/README.md)
 - [Search engines](ragu/search_engine/README.md)
+- [Decision model (single-token decisions)](ragu/decision/README.md)
 - [HTTP service deployment and internals](ragu/api/README.md)
 - [Storage contracts and adapters](ragu/storage/README.md)
 - [Graph storage adapters](ragu/storage/graph_storage_adapters/README.md)
@@ -216,6 +217,25 @@ local_search = LocalSearchEngine(llm=llm, knowledge_graph=knowledge_graph, embed
 local_answer = await local_search.a_query("Who wrote Romeo and Juliet?", use_summary=True, use_chunks=True)
 print(local_answer.response)
 ```
+
+#### Decision search
+
+`DecisionSearchEngine` starts with the same neighbourhood as local search.
+A decision model scores entities, relations and chunks. With `select_hops=2`,
+the engine follows the relations that passed the threshold for one more hop.
+
+```python
+from ragu import DecisionModel, DecisionParams, DecisionSearchEngine
+
+decision_search = DecisionSearchEngine(llm=llm, knowledge_graph=knowledge_graph, embedder=embedder,
+                                       decision_model=DecisionModel(llm))
+params = DecisionParams(select_hops=2, select_pool_chunks=30)
+decision_answer = await decision_search.query("Who wrote Romeo and Juliet?", params)
+```
+
+Options and diagnostics are listed in
+[`ragu/search_engine/README.md`](ragu/search_engine/README.md), the decision model
+itself in [`ragu/decision/README.md`](ragu/decision/README.md).
 
 #### Global search
 

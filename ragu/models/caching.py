@@ -36,6 +36,8 @@ class ResponseCachingMixin:
       and `_uncached_chat_completion` (abstract)
     - `_cached_embed_text` (wrapper)
       and `_uncached_embed_text` (abstract)
+    - `_cached_option_probabilities` (wrapper)
+      and `_uncached_option_probabilities` (abstract)
 
     ### How caching works
 
@@ -59,6 +61,7 @@ class ResponseCachingMixin:
         cache_prefix: str = '',
     ):
         self.cache_prefix = cache_prefix
+        self.decision_and_chat_cache_hits = 0
         match cache:
             case None:
                 self.cache = None
@@ -104,6 +107,7 @@ class ResponseCachingMixin:
         ).hexdigest()
 
         if key in self.cache:
+            self.decision_and_chat_cache_hits += 1
             data = json.loads(self.cache[key])
             answer_types = {cls.__name__: cls for cls in (
                 PredicateAnswer,
@@ -173,6 +177,7 @@ class ResponseCachingMixin:
         key = json.dumps(args, sort_keys=True)
 
         if value := self.cache.get(key, None):
+            self.decision_and_chat_cache_hits += 1
             logger.debug(f'Cache hit for {model_name}!')
             cached: str | dict[str, Any]
             _args, cached = value
@@ -201,6 +206,64 @@ class ResponseCachingMixin:
         **kwargs: Any,
     ) -> Any:
         """Abstract method to cache.
+
+        kwargs are here to add custom arguments that will also be cached
+        """
+        raise NotImplementedError
+
+    async def _cached_option_probabilities(
+        self,
+        model_name: str,
+        conversation: list[ChatCompletionMessageParam],
+        options: list[str],
+        **kwargs: Any,
+    ) -> dict[str, float]:
+        """Caching wrapper for _uncached_option_probabilities"""
+        if self.cache is None:
+            return await self._uncached_option_probabilities(
+                model_name=model_name,
+                conversation=conversation,
+                options=options,
+                **kwargs,
+            )
+
+        args: dict[str, Any] = {
+            'cache_prefix': self.cache_prefix,
+            'model_name': model_name,
+            'method': 'option_probabilities',
+            'conversation': conversation,
+            'options': options,
+            'kwargs': kwargs,
+        }
+        key = json.dumps(args, sort_keys=True)
+
+        if value := self.cache.get(key, None):
+            self.decision_and_chat_cache_hits += 1
+            logger.debug(f'Cache hit for {model_name}!')
+            cached: dict[str, float]
+            _args, cached = value
+            return dict(cached)
+
+        response = await self._uncached_option_probabilities(
+            model_name=model_name,
+            conversation=conversation,
+            options=options,
+            **kwargs,
+        )
+
+        self.cache[key] = args, response
+
+        return response
+
+    async def _uncached_option_probabilities(
+        self,
+        model_name: str,
+        conversation: list[ChatCompletionMessageParam],
+        options: list[str],
+        **kwargs: Any,
+    ) -> dict[str, float]:
+        """
+        Abstract method to cache.
 
         kwargs are here to add custom arguments that will also be cached
         """

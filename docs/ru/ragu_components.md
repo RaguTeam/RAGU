@@ -452,6 +452,50 @@ for subquery in subqueries:
 # q2 Из какой страны был автор? ['q1']
 ```
 
+### Decision Model
+
+Decision model отвечает на закрытый вопрос ровно одним выходным токеном и
+берёт распределение ответа из `top_logprobs` этого токена. Это дешёвый способ
+отобрать релевантные рёбра графа, чанки или комьюнити либо выбрать маршрут
+запроса без разбора сгенерированного текста. Можно использовать тот же `LLM`,
+что генерирует ответы, или отдельный (например, локальную модель в vLLM для
+решений и модель по API для ответов).
+
+```python
+from ragu import DecisionModel
+
+decision_model = DecisionModel(llm)
+
+output = await decision_model.a_score_pointwise(
+    query="Кто написал роман 'Камо Грядеши'?",
+    candidates=chunks,
+    format_fn=lambda chunk: chunk.content,
+)
+print([candidate.probability for candidate in output.scored])
+```
+
+Методы, параметры и особенности бэкендов (`logit_bias` в OpenAI,
+`allowed_token_ids` в vLLM) описаны в
+[`../../ragu/decision/README.md`](../../ragu/decision/README.md).
+
+`DecisionSearchEngine` начинает поиск с той же окрестности графа, что и
+`LocalSearchEngine`. Модель решений оценивает сущности, связи и фрагменты текста.
+При `DecisionParams(select_hops=2)` движок переходит по связям, прошедшим порог
+отбора, к новым сущностям. На втором шаге модель учитывает уже найденные факты.
+`LocalSearchEngine` работает без модели решений.
+
+При `policy="best_first"` движок раскрывает связи с наибольшими оценками, даже
+если они ниже порога отбора. Оценка каждого кандидата и каждая проверка
+достаточности фактов уменьшают остаток бюджета `max_decisions` на единицу (по умолчанию доступно 150 оценок).
+Готовый контекст вместе с заголовками и сводками ограничен `max_context_tokens`
+(по умолчанию 3 000 токенов).
+
+По умолчанию при `next_query="subquestion"` движок дополнительно ищет связи
+по подвопросу во всём индексе. При `global_search=False` подвопрос служит только
+для ранжирования соседей. При `next_query="blob"` и `global_search=True` движок
+ищет во всём индексе по исходному вопросу и собранным фактам. Для этого требуется
+`state="facts"`. Подробнее см. [параметры поиска](../../ragu/search_engine/README.md).
+
 ---
 
 ### Prompt tuning

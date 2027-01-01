@@ -454,6 +454,49 @@ for subquery in subqueries:
 # q2 What country was the author from? ['q1']
 ```
 
+### Decision Model
+
+A decision model answers a closed question with a single output token and reads
+the answer distribution from that token's `top_logprobs`. It is a cheap way to
+select relevant graph edges, chunks or communities, or to route a query, without
+parsing generated text. It can reuse the answering `LLM` or use a separate one
+(for example a local vLLM model for decisions and an API model for answers).
+
+```python
+from ragu import DecisionModel
+
+decision_model = DecisionModel(llm)
+
+output = await decision_model.a_score_pointwise(
+    query="Who wrote the novel 'Quo Vadis'?",
+    candidates=chunks,
+    format_fn=lambda chunk: chunk.content,
+)
+print([candidate.probability for candidate in output.scored])
+```
+
+Methods, parameters and backend notes (OpenAI `logit_bias`, vLLM
+`allowed_token_ids`) are documented in
+[`../../ragu/decision/README.md`](../../ragu/decision/README.md).
+
+`DecisionSearchEngine` starts from the same neighbourhood as `LocalSearchEngine`.
+A decision model scores entities, relations and chunks. With
+`DecisionParams(select_hops=2)`, the engine follows relations that passed the
+threshold to reach new entities. On the second hop, the model uses the facts
+found so far. `LocalSearchEngine` makes no decision-model calls.
+
+With `policy="best_first"`, the engine expands the highest-scoring relations even
+when their scores fall below the selection threshold. Each candidate score and
+each sufficiency check uses one of the `max_decisions` slots (150 by default).
+The rendered context, including headings and summaries, must fit in
+`max_context_tokens` (3,000 by default).
+
+By default, `next_query="subquestion"` also looks up relations across the index.
+Set `global_search=False` to use the subquestion only to rank neighbours.
+With `next_query="blob"`, set `global_search=True` to search the index using
+the original query and the collected facts. This requires `state="facts"`.
+See the [search parameters](../../ragu/search_engine/README.md) for details.
+
 ---
 
 ### Prompt Tuning
